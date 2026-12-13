@@ -9,63 +9,10 @@
 // ⚠ 实测：把 UAL 签名头（md5 body+ts+accessKey+nonce）加到模型网关上是**错的** ——
 //   会从 403 风控变成 401 登录态过期。那套只用于 /v3/*。
 
-import { readFile } from "node:fs/promises"
-import { join } from "node:path"
 import { BASE_V1, DEFAULT_MODEL, DISPLAY_BY_SLOT, PROVIDER, canonicalModelId, isUnavailableModel, FIRST_LINE_OPTION_KEY } from "../context.mjs"
 import { llmHeaders } from "../marvis/protocol.mjs"
 import { normalizeTools } from "../marvis/tool-schema.mjs"
 import { InvalidImageError, normalizeMessages } from "../marvis/images.mjs"
-
-/**
- * 额度耗尽（`HTTP 402 + 3000001「用户名下token不足」`）的账号记住到次日重置，
- * 后续请求直接跳过它 —— 否则每个请求都要先撞一次 402 才换号，白烧一次上游调用。
- */
-const exhaustedUntil = new Map()
-
-/** Marvis 每天的额度在 UTC 16:00（北京次日 00:00）重置，多留 5 秒避开边界 */
-function nextQuotaReset() {
-  const d = new Date()
-  d.setUTCHours(16, 0, 5, 0)
-  if (d.getTime() <= Date.now()) d.setUTCDate(d.getUTCDate() + 1)
-  return d.getTime()
-}
-
-/** 同 provider 的其它 Marvis 账号（读 magpie 的 plugin-auth.json，缓存 5 分钟） */
-let accountsCache = { at: 0, list: [] }
-
-async function marvisAccounts() {
-  const now = Date.now()
-  if (now - accountsCache.at < 300_000 && accountsCache.list.length) return accountsCache.list
-  const dirs = []
-  if (process.env.MAGPIE_CONFIG) dirs.push(process.env.MAGPIE_CONFIG)
-  if (process.env.XDG_CONFIG_HOME) dirs.push(join(process.env.XDG_CONFIG_HOME, "magpie"))
-  dirs.push(join(process.env.HOME || "/root", ".config", "magpie"))
-  for (const dir of dirs) {
-    let data
-    try {
-      data = JSON.parse(await readFile(join(dir, "plugin-auth.json"), "utf8"))
-    } catch {
-      continue
-    }
-    const list = []
-    for (const [key, val] of Object.entries(data)) {
-      if (!key.startsWith("marvis") || !val || val.disabled) continue
-      const meta = val.metadata ?? {}
-      const openid = String(meta.openid ?? "")
-      if (!openid) continue
-      list.push({
-        openid,
-        accessToken: String(val.access ?? val.key ?? ""),
-        guid: String(meta.guid ?? ""),
-        loginType: String(meta.loginType ?? "1"),
-      })
-    }
-    accountsCache = { at: now, list }
-    return list
-  }
-  accountsCache = { at: now, list: [] }
-  return []
-}
 
 /**
  * 上游说「模型不行」的信号 —— 只收**模型级**的，映射成 404（搁置这个模型，不打死账号）。
@@ -429,8 +376,7 @@ export function loaderHook(input, options = {}) {
          * 403 兜底重试若复用上一次的 uskey，会直接撞风控（`risk_blocked`），
          * 看起来像另一个故障，排查时会被带偏。
          */
-        const callUpstream = async (payload, credOverride) => {
-          const useCreds = credOverride ?? creds
+        const callUpstream = async (payload) => {
           let headers
           try {
             // ⚠ uskey 必须与这次请求的身份字段严格对应：
@@ -438,7 +384,7 @@ export function loaderHook(input, options = {}) {
             // ⚠ 用**最终要发的 body**（payload）而不是原始 init.body：
             //   重试时 payload 里的 model 才是真正发出去的那个，归一也在这里一次做完。
             const requestMeta = requestIdentity(payload)
-            headers = llmHeaders(useCreds, requestMeta)
+            headers = llmHeaders(creds, requestMeta)
           } catch (err) {
             throw new HeaderUnavailable(err?.message ?? String(err))
           }
@@ -629,19 +575,9 @@ export function loaderHook(input, options = {}) {
           return modelUnavailableResponse(unavailableModel)
         }
 
-        // 当前账号已知额度用完 → 直接用池里下一个可用账号，别先白撞一次 402
-        const activeCreds = await (async () => {
-          const dead = (o) => o && (exhaustedUntil.get(o) ?? 0) > Date.now()
-          if (!dead(creds.openid)) return creds
-          for (const a of await marvisAccounts()) {
-            if (a.openid !== creds.openid && !dead(a.openid)) return a
-          }
-          return creds
-        })()
-
         let response
         try {
-          response = await callUpstream(body, activeCreds)
+          response = await callUpstream(body)
         } catch (err) {
           if (err instanceof HeaderUnavailable) {
             return errorResponse(503, "header_unavailable", `请求头构造失败：${err.message}`)
@@ -667,49 +603,6 @@ export function loaderHook(input, options = {}) {
           text = await response.clone().text()
         } catch {
           /* 读不出来就按状态码判 */
-        }
-
-        // —— 额度耗尽：插件自己换同 provider 的另一个账号 ——
-        //   上游回 `HTTP 402 + 业务码 3000001「用户名下token不足」`。
-        //   402 的 HTTP 语义是「客户端该付费」，magpie 直接把它甩给调用方、不换 auth
-        //   （2026-12-14 实测：主号额度用完后连打 4 次全是 402，一次都没切到 #2）。
-        //   429 = 配额/限流，宿主会按路由策略换下一个账号重试。
-        if (response.status === 402 || /3000001|token\s*不足|额度不足|quota\s*exhaust/i.test(text)) {
-          // magpie 对同一个 provider 的多个 auth **不会**自动轮换（实测 402/403/429/401 都不换），
-          // 只能在插件里自己做：标记这个账号到次日，然后用池里的下一个账号重发一次。
-          exhaustedUntil.set(activeCreds.openid, nextQuotaReset())
-          const dead = (o) => ((o && exhaustedUntil.get(o)) ?? 0) > Date.now()
-          for (const alt of await marvisAccounts()) {
-            if (alt.openid === activeCreds.openid || dead(alt.openid)) continue
-            let retry
-            try {
-              retry = await callUpstream(body, alt)
-            } catch {
-              continue
-            }
-            if (retry.ok) {
-              const wire = (requestJson && typeof requestJson.model === "string" && requestJson.model) || null
-              const shown = wire ? (DISPLAY_BY_SLOT[wire] ?? canonicalModelId(wire)) : null
-              return echoRequestedModel(normalizeStreaming(retry), shown || wire)
-            }
-            let rt = ""
-            try {
-              rt = await retry.clone().text()
-            } catch {
-              /* ignore */
-            }
-            if (retry.status === 402 || /3000001|token\s*不足|额度不足/i.test(rt)) {
-              exhaustedUntil.set(alt.openid, nextQuotaReset())
-              continue
-            }
-            return retry
-          }
-          return errorResponse(
-            429,
-            "quota_exhausted",
-            "所有 Marvis 账号今天的令牌额度都用完了（上游 402 / 3000001）。"
-              + "额度按号算、不共享，等次日 UTC 16:00（北京 0 点）重置。",
-          )
         }
 
         if (AUTH_EXPIRED.test(text) || response.status === 401) {
