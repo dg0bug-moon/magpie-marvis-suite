@@ -1,5 +1,56 @@
 # 更新记录
 
+## 0.2.77 — 2026-12-14
+
+### 修正参考实现的两处硬编码 + 补齐出票服务部署文档
+
+**问题**：别人拉包后按文档部署，会卡在两个地方。
+
+```
+① uskey_service.py:103
+   cfg = qg.load_config("/opt/marvis/algo/miraihub/qimei_default.json")
+   ↑ 这是我本机的路径，别人没有 → 改成同目录相对路径
+
+② uskey_service.py:96
+   from pkg import qimei_generate as qg
+   ↑ 打包时目录改名成 qimei_pkg，导入没跟着改
+   → from qimei_pkg import qimei_generate as qg
+```
+
+**文档**：`docs/uskey-service.md` 重写，原来只有「接口契约」，
+没有「怎么装、怎么跑、依赖什么」。现在包含：
+
+```
+· 两个 pip 依赖（httpx / cryptography），及各发行版的替代包名
+· 三步跑起来（不需要配 qimei36）
+· qimei36 的四级来源，含每账号独立随机设备
+· 文件清单：全部相对路径，整目录可搬
+· 四个可调环境变量（USKEY_PORT / MARVIS_QIMEI36 / MARVIS_CONFIG / MARVIS_STATE）
+· 出错对照表
+· 算法来源与 MIT 声明位置
+```
+
+**验证**（干净目录 + 零环境变量，模拟别人拉包）：
+
+```bash
+cd examples/uskey-service && python3 uskey_service.py
+# [uskey] listening on 127.0.0.1:4617  backend=python
+
+curl -X POST .../uskey -d '{"bus_info":"...originOpenID=5A428647...","guid":"..."}'
+# {"ok":true,"uskey":"CsDVDCER…","len":504,"qimei_source":"device:86:c6:..."}
+
+cat qimei-devices.json
+# {"5A428647…":{"mac":"86:c6:c7:03:dc:20",
+#               "qimei36":"70379798762996ef1ef2cfba30001a41ac0e",
+#               "source":"generated"}}
+```
+
+零配置自动生成设备、出票成功、落盘复用，全流程走通。
+
+**插件代码未改动**（0.2.75 = 0.2.76 = 0.2.77 的 `src/` 全部相同）。
+
+---
+
 ## 0.2.76 — 2026-12-14
 
 ### 去掉「无 openid 时用固定 MAC」的兜底
