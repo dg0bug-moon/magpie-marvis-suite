@@ -20,8 +20,8 @@ OpenCode —— 不用 API key，用你的 **QQ 或微信** 登录。
 
 ```bash
 # ① 装插件（zip 解开的目录最稳；npm 未发布时用 github:）
-unzip magpie-marvis-2api-0.2.81.zip -d ~/magpie-marvis-2api-0.2.81
-magpie plugin add ~/magpie-marvis-2api-0.2.81
+unzip magpie-marvis-2api-0.2.82.zip -d ~/magpie-marvis-2api-0.2.82
+magpie plugin add ~/magpie-marvis-2api-0.2.82
 
 # ② 出票：Windows 把客户端 4 个文件放进 <插件目录>/native/；
 #    Linux 起一个出票服务（examples/uskey-service/），再设
@@ -89,15 +89,21 @@ Marvis 免费账号 **一个号每天 1000 万计费 token**（`total_tokens`）
 语义就是「用了多少」），所以数字越大表示**用得越多**。想核对真实剩余，看卡片文本里的
 `X 可用 / 共 Y` 更准。
 
-额度耗尽后上游回 **403**，magpie 会按路由策略切到别的账号 —— 不是封号，
-换个账号或等额度刷新即可。
+额度耗尽后上游回 **HTTP 402 + 业务码 3000001「用户名下token不足」** —— 不是封号。
+
+**插件会自动换号**：撞到 402 时把该账号标记到次日额度重置，读 `plugin-auth.json`
+里的其它 Marvis 账号换凭据重发；后续请求直接跳过已耗尽的账号。
+只有所有账号都用完才返回 429。额度**按号算、不共享**。
+
+> ⚠ magpie 自身不会因为额度耗尽切换同一个 provider 的第二个 auth（实测 402/403/429/401
+> 都不换），所以这段轮换是插件实现的，不是宿主行为。
 
 ## 装
 
 ```bash
 magpie plugin add magpie-marvis-2api                       # npm（若已发布）
 magpie plugin add github:try2223/magpie-marvis-2api        # 直接从 GitHub
-magpie plugin add ./magpie-marvis-2api-0.2.81            # 下载 Release 里的 zip 解开后指向这个目录
+magpie plugin add ./magpie-marvis-2api-0.2.82            # 下载 Release 里的 zip 解开后指向这个目录
 ```
 
 装完登录。命令行：
