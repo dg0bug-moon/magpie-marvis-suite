@@ -16,6 +16,9 @@
 import { randomBytes } from "node:crypto"
 import { fetchUskeySync, fetchQimeiSync, fetchPairSync } from "./uskey-service.mjs"
 import { mintUskey } from "./local-uskey.mjs"
+import { generateQimeiSync } from "./qimei-client.mjs"
+import { createHash } from "node:crypto"
+import { readFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { existsSync } from "node:fs"
 import { dirname, join } from "node:path"
@@ -158,7 +161,7 @@ export function pairOf(busInfo, guid = "") {
       }
     }
   }
-  // ② 回退：问本机出票桥，顺带把 qimei36 记下来
+  // ② 问本机出票桥，顺带把 qimei36 记下来
   if (busInfo) {
     const p = fetchPairSync(busInfo, guid)
     if (p.uskey) {
@@ -166,11 +169,54 @@ export function pairOf(busInfo, guid = "") {
       return p
     }
   }
+
+  // ③ 出票桥不可用（没部署 / 没启动 / 超时）→ 本地向上游申请，完全自包含。
+  //    同一个 openid 派生出固定 MAC，所以设备指纹跨请求稳定。
+  if (busInfo && openid) {
+    const cfg = qimeiConfig()
+    if (cfg) {
+      try {
+        const { qimei36 } = generateQimeiSync(macForOpenid(openid), cfg)
+        const uskey = mintUskey(qimei36, busInfo)
+        if (uskey) {
+          qimeiCache.set(openid, qimei36)
+          return { uskey, qimei36 }
+        }
+      } catch {
+        /* 申请失败就返回空，由调用方按没票处理 */
+      }
+    }
+  }
   return { uskey: "", qimei36: "" }
 }
 
 /** qimei36 按 openid 缓存 —— 同一个账号的设备指纹不会变 */
 const qimeiCache = new Map()
+
+/** 本地的 qimei 申请配置（与插件一起分发，不含任何凭据） */
+let _qimeiConfig
+function qimeiConfig() {
+  if (_qimeiConfig !== undefined) return _qimeiConfig
+  try {
+    _qimeiConfig = JSON.parse(readFileSync(new URL("./qimei-default.json", import.meta.url), "utf8"))
+  } catch {
+    _qimeiConfig = null
+  }
+  return _qimeiConfig
+}
+
+/**
+ * 按 openid 派生一个固定的本地管理 MAC（确定性）。
+ *
+ * 只用于出票桥不可用时：同一个 openid 永远得到同一台虚拟设备，
+ * 不会因为重启换指纹。首字节强制成 02（本地管理 + 单播）。
+ */
+function macForOpenid(openid) {
+  const digest = createHash("sha256").update("marvis-local-mac:" + openid).digest()
+  const mac = Buffer.from(digest.subarray(0, 6))
+  mac[0] = (mac[0] & 0xfe) | 0x02
+  return mac.toString("hex")
+}
 
 /** 从 bus_info 里取 originOpenID（出票桥也是按这个分配设备的） */
 function openidOfBusInfo(busInfo) {

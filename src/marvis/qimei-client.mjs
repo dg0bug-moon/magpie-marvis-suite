@@ -4,6 +4,7 @@
 // 算法来自 MiraiHub（MIT, Copyright (c) 2026 HanHan666666）。
 
 import { createHash, randomBytes } from "node:crypto"
+import { execFileSync } from "node:child_process"
 import { encodeHeader, encodeDevicePayload, encodeInnerFrame, FALLBACK_INNER_KEY } from "./qimei-wire.mjs"
 import { encodePacket } from "./qimei-packet.mjs"
 import { decodeResponse } from "./qimei-protocol.mjs"
@@ -87,8 +88,8 @@ export async function generateQimei(mac, config, opts = {}) {
   const header = buildHeader(config, guid, timestampMs)
   const device = buildDevice(config, macHex, guid)
 
-  const innerKey = config.inner_key
-    ? Buffer.from(config.inner_key, "hex")
+  const innerKey = config.inner_key_hex
+    ? Buffer.from(config.inner_key_hex, "hex")
     : FALLBACK_INNER_KEY
   const key = randomBytes(16)
   const iv = randomBytes(16)
@@ -132,4 +133,80 @@ export async function generateQimei(mac, config, opts = {}) {
     throw new Error(`QIMEI 上游 HTTP ${response.status}: ${text.slice(0, 200)}`)
   }
   return decodeResponse(text, { key, iv })
+}
+
+
+/**
+ * 同步版：组包逻辑相同，HTTP 用 curl 子进程发。
+ *
+ * 为什么要有同步版：`pairOf()` 在协议层是同步调用的（构造请求头时必须立刻拿到
+ * uskey + qimei36），没法 await。出票桥不可用时用它现场申请。
+ */
+export function generateQimeiSync(mac, config, opts = {}) {
+  const macHex = String(mac).replace(/[:-]/g, "").toLowerCase()
+  if (!/^[0-9a-f]{12}$/.test(macHex)) throw new Error(`MAC 格式非法: ${mac}`)
+
+  const guid = createHash("md5")
+    .update("qimei-experimental-mac-v1:" + macHex, "ascii")
+    .digest("hex")
+    .toUpperCase()
+
+  const nowNs = BigInt(Date.now()) * 1000000n + (process.hrtime.bigint() % 1000000n)
+  const timestampMs = Number(nowNs / 1000000n)
+  const ticks100ns = nowNs / 100n
+
+  const header = buildHeader(config, guid, timestampMs)
+  const device = buildDevice(config, macHex, guid)
+
+  const innerKey = config.inner_key_hex
+    ? Buffer.from(config.inner_key_hex, "hex")
+    : FALLBACK_INNER_KEY
+  const key = randomBytes(16)
+  const iv = randomBytes(16)
+  const nonce = randomBytes(8)
+  const rsaPadding = randomNonZero(221)
+
+  const inner = encodeInnerFrame(
+    encodeHeader(header),
+    encodeDevicePayload(device),
+    { version: config.inner_version ?? 1, key: innerKey },
+  )
+
+  const signingCfg = config.signing || {}
+  const body = encodePacket(inner, {
+    appKey: Buffer.from(config.app_key, "ascii"),
+    rsaPublicKeyPem: config.rsa_public_key_pem,
+    key,
+    iv,
+    nonce,
+    timestampMs,
+    ticks100ns,
+    signing: {
+      version: signingCfg.version ?? 0,
+      seed8: Buffer.from(signingCfg.seed8_hex || "0000000000000000", "hex"),
+      tail4: Buffer.from(signingCfg.tail4_hex || "00000000", "hex"),
+      enabled: signingCfg.enabled !== false,
+    },
+    rsaPadding,
+  })
+
+  const args = ["-sS", "--max-time", String(Math.round((opts.timeoutMs ?? 8000) / 1000)),
+                "-X", "POST"]
+  for (const [name, value] of Object.entries({ ...(config.headers || {}), "Accept-Encoding": "identity" })) {
+    args.push("-H", `${name}: ${value}`)
+  }
+  args.push("--data-binary", "@-", config.endpoint)
+
+  let out
+  try {
+    out = execFileSync("curl", args, {
+      input: body,
+      maxBuffer: 1 << 20,
+      timeout: (opts.timeoutMs ?? 8000) + 2000,
+      stdio: ["pipe", "pipe", "pipe"],
+    })
+  } catch (err) {
+    throw new Error(`QIMEI 请求失败: ${err && err.message}`)
+  }
+  return decodeResponse(out.toString("utf8"), { key, iv })
 }
