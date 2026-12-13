@@ -1,5 +1,40 @@
 # 更新记录
 
+## 0.2.81 — 2026-12-14
+
+### 修 0.2.80 的过激行为：删号不该丢设备
+
+0.2.80 的 `/devices/forget` 会把设备记录**物理删除**，导致：
+
+```
+C 用随机设备 → 删号 → 再加回来 → 拿到一台全新的随机设备
+```
+
+但设备是按 `originOpenID` 绑定的，openid 不变设备就该不变。
+现在改为**默认保留**：
+
+```bash
+POST /devices/forget {"openid":"…"}                 # 保留记录，重加即恢复
+POST /devices/forget {"openid":"…","purge":true}    # 彻底删除，重加重新随机
+```
+
+返回新增 `purged` / `kept` 字段。
+
+真机值的 owner 逻辑不变：删了闲置，加回来自动复用，其他账号永不接管。
+
+### 验证
+
+```
+1) A            real-owner
+2) C 首次       device:02:e5:c6:45:aa:6a
+3) forget C     {'purged': False, 'kept': True}
+4) C 重加       device:02:e5:c6:45:aa:6a   ← 恢复原设备
+5) D 首次       new:fe:7b:45:33:7f:6c
+6) purge D      {'purged': True, 'removed': True}
+7) D 重加       new:4e:5b:03:e6:f3:ec      ← 确实重置
+8) A 仍 owner   real-owner
+```
+
 ## 0.2.80 — 2026-12-14
 
 ### 真机 qimei36 改为单账号固定绑定

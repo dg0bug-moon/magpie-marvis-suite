@@ -244,15 +244,22 @@ class H(BaseHTTPRequestHandler):
             oid = (body.get("openid") or "").strip()
             if not oid:
                 return self._json(400, {"ok": False, "error": "openid required"})
+            purge = bool(body.get("purge"))
             with _LOCK:
                 was_owner = (_MEM.get("_real_owner") == oid)
-                removed = _MEM.pop(oid, None)
+                if purge:
+                    removed = _MEM.pop(oid, None)
+                else:
+                    removed = None   # 默认保留设备记录
+                # 不清 _real_owner：owner 被删期间真机值闲置，该号回来即复用
                 _save_state()
-            print("[uskey] forget %s..  记录=%s  owner=%s"
-                  % (oid[:8], "有" if removed else "无",
-                     "是（真机值保留闲置，该号回来即复用）" if was_owner else "否"),
+            print("[uskey] forget %s..  %s  owner=%s"
+                  % (oid[:8],
+                     "彻底删除记录" if purge else "保留设备记录（重加即恢复）",
+                     "是（真机值闲置，该号回来即复用）" if was_owner else "否"),
                   flush=True)
-            return self._json(200, {"ok": True, "removed": bool(removed),
+            return self._json(200, {"ok": True, "purged": purge,
+                                    "removed": bool(removed), "kept": not purge,
                                     "was_owner": was_owner})
 
         if path0 != "/uskey":

@@ -86,11 +86,18 @@ Environment=MARVIS_USKEY_URL=http://127.0.0.1:4617/uskey
 **没有真机值怎么办**：什么都不用配，全部账号走随机设备即可 ——
 这才是主路径，真机值只是少数人手里才有的特例。
 
-删号时调一次接口清理记录：
+删号时调一次接口：
 
 ```bash
+# 默认：保留设备记录，该账号加回来时恢复原设备（推荐）
 curl -X POST localhost:4617/devices/forget -d '{"openid":"<账号openid>"}'
+
+# 彻底删除记录，重加时重新随机（只有当你想重置这个号的设备时才用）
+curl -X POST localhost:4617/devices/forget -d '{"openid":"<账号openid>","purge":true}'
 ```
+
+**设备按 openid 永久绑定**：删号不会丢设备，重加即恢复同一台。
+真机值的 owner 也一样 —— 删了闲置，加回来自动复用。
 
 真机值从装了 Marvis 客户端的机器取，见 README 的「取 qimei36」一节。
 
