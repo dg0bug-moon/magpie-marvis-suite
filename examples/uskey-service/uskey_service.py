@@ -8,7 +8,7 @@ GET  /devices -> {"ok":true,"devices":{openid:{mac,qimei36,source,created}}}
 
 qimei36 来源优先级（按请求里的 originOpenID 逐个解析）：
   1. 环境变量 MARVIS_QIMEI36          （全局强制，运维用）
-  2. /opt/marvis/config.json 的 marvis_qimei36（真机值，生产在用）
+  2. config.json（同目录，或 MARVIS_CONFIG 指定）的 marvis_qimei36
   3. data/qimei-devices.json 里该 openid 的历史记录
   4. 都没有 → 生成随机单播 MAC → 向服务器签发 → 落盘（每账号独立设备）
 
@@ -93,14 +93,14 @@ def random_mac():
 def synth_qimei(mac):
     """向服务器签发 qimei36。确定性：同一 MAC 永远同一结果。"""
     try:
-        from pkg import qimei_generate as qg
+        from qimei_pkg import qimei_generate as qg
         import httpx
     except Exception as e:
         print("[uskey] 合成组件不可用: %s" % e, flush=True)
         return ""
 
     async def go():
-        cfg = qg.load_config("/opt/marvis/algo/miraihub/qimei_default.json")
+        cfg = qg.load_config(os.path.join(_HERE, "qimei_default.json"))
         async with httpx.AsyncClient(trust_env=False) as c:
             return await qg.generate(mac, cfg, client=c)
 
