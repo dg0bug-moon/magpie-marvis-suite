@@ -1,5 +1,32 @@
 # 更新记录
 
+## 0.2.76 — 2026-12-14
+
+### 去掉「无 openid 时用固定 MAC」的兜底
+
+参考实现里原本有一段：`bus_info` 没有 `originOpenID` 时，用固定的
+`02:00:00:8a:3f:19` 生成 qimei36。
+
+这是错的 —— 所有走到这条路的请求会共用一个设备指纹，比直接失败更糟。
+`bus_info` 缺 openid 说明调用链本身有问题，应该让它明确失败。
+
+改为：
+
+```python
+if not openid:
+    print("[uskey] bus_info 缺少 originOpenID，无法分配设备", flush=True)
+    return "", "none"
+```
+
+`synth_qimei()` 网络失败时本来就有明确日志（`[uskey] 签发失败 (mac): 原因`），
+不做伪值兜底 —— 连不上 `snowflake.qq.com` 的环境也连不上大模型，
+伪造一个格式合法的 qimei36 只会把错误从「明确」变成「模糊」。
+
+**影响**：只涉及参考实现与「无 openid」这条异常路径。
+生产走 `config` 模式（真机值），不经过这段。
+
+---
+
 ## 0.2.75 — 2026-12-14
 
 ### 每账号独立设备指纹 + 纯 Python 出票

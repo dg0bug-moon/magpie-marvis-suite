@@ -133,11 +133,11 @@ def qimei_for(openid):
     if cfg:
         return cfg, "config"
 
-    # ③ 没有 openid 就无法做账号级隔离，直接用固定兜底
+    # ③ bus_info 里没有 originOpenID —— 说明调用链本身有问题。
+    #    不做"固定 MAC"兜底：那会让所有这类请求共用一个设备，比失败更糟。
     if not openid:
-        mac = "02:00:00:8a:3f:19"
-        q = synth_qimei(mac)
-        return q, ("fallback:" + mac) if q else "none"
+        print("[uskey] bus_info 缺少 originOpenID，无法分配设备", flush=True)
+        return "", "none"
 
     # ④ 账号级：内存/磁盘里有就用
     with _LOCK:
