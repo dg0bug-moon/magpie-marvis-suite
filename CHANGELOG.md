@@ -1,5 +1,39 @@
 # 更新记录
 
+## 0.2.85 — 2026-12-14
+
+### qimei36 生成移植为纯 JS（不再依赖 Python 的 qimei_pkg）
+
+新增 5 个模块，全部与 `qimei_pkg` 逐层对拍通过：
+
+| 模块 | 对应 Python | 验证 |
+|---|---|---|
+| `qimei-wire.mjs` | `qimei_wire.py` | header 202B / device 289B / inner 517B 逐字节一致 |
+| `qimei-sign.mjs` | `qimei_request.py` | 三组输入的 68 字符签名完全一致 |
+| `qimei-packet.mjs` | `qimei_packet.py` | 固定输入下整个 JSON 包 694 字节一致 |
+| `qimei-protocol.mjs` | `qimei_protocol.py` | 构造响应解出同一 qimei36 |
+| `qimei-client.mjs` | `qimei_generate.py` | 同一 MAC 向上游申请，返回同一个 qimei36 |
+
+**端到端实测**：同一个 MAC `02:00:00:8a:3f:19`，Python 与 JS 都拿到
+`aa6e2ecff91f93c820465ef4300010b1ac0e`。
+
+### 移植过程中踩到的三个坑
+
+```
+① createCipheriv(..., {autoPadding:false}) 不生效
+   那个选项只属于已废弃的 createCipher；要调 cipher.setAutoPadding(false)
+② protobuf varint 用 32 位移位会溢出
+   必须用 BigInt，否则大字段的长度读错，解析不到主字段
+③ MAC 必须先归一化
+   Python 的 normalize_mac 会去掉冒号转小写；直接用 "02:00:00:..." 会让
+   device 多 10 字节，上游返回一个 64 字符的占位 data（不是报错，很隐蔽）
+```
+
+### 时钟精度（0.2.84 遗留问题一并修掉）
+
+`Date.now() * 10000` 只能到毫秒，低四位恒为 0，签名里的 `fraction_us`
+就成了整千。改用 `hrtime` 补足纳秒，签名才正常。
+
 ## 0.2.84 — 2026-12-14
 
 ### uskey 改为本地 JS 签名，不再每个请求都问出票桥

@@ -1,0 +1,135 @@
+// qimei-client.mjs — 向 snowflake 申请 qimei36（与 qimei_pkg/qimei_generate.py 一致）
+//
+// 流程：组装 header/device → inner frame → 外层包 → POST → 解密响应
+// 算法来自 MiraiHub（MIT, Copyright (c) 2026 HanHan666666）。
+
+import { createHash, randomBytes } from "node:crypto"
+import { encodeHeader, encodeDevicePayload, encodeInnerFrame, FALLBACK_INNER_KEY } from "./qimei-wire.mjs"
+import { encodePacket } from "./qimei-packet.mjs"
+import { decodeResponse } from "./qimei-protocol.mjs"
+
+/** RFC 4122 风格随机 hex（对应 Python 的 secrets.token_hex(8)） */
+function tokenHex(n) {
+  return randomBytes(n).toString("hex")
+}
+
+/** 221 个非零随机字节（RSAES-PKCS1-v1_5 的 PS） */
+function randomNonZero(count) {
+  const out = Buffer.alloc(count)
+  for (let i = 0; i < count; i += 1) {
+    let b = 0
+    while (b === 0) b = randomBytes(1)[0]
+    out[i] = b
+  }
+  return out
+}
+
+/** 从配置拼出 13 个 header 字段 */
+function buildHeader(config, guid, timestampMs) {
+  const header = {}
+  for (let i = 1; i <= 13; i += 1) header[i] = Buffer.alloc(0)
+  for (const [key, value] of Object.entries(config.header || {})) {
+    header[Number(key)] = Buffer.from(String(value), "utf8")
+  }
+  header[1] = 1
+  header[2] = Buffer.from(String(timestampMs) + tokenHex(8), "ascii")
+  header[3] = 3
+  header[4] = Buffer.from(config.app_key, "ascii")
+  header[5] = Buffer.from("5.1.4.2", "ascii")
+  header[6] = Buffer.from(config.app_version, "ascii")
+  header[8] = Buffer.from(guid, "ascii")
+  header[9] = Buffer.alloc(0)
+  header[13] = 1
+  return header
+}
+
+/** 从配置拼出 device 字段，并补上 MAC / guid / 网卡描述 */
+function buildDevice(config, mac, guid) {
+  const device = {}
+  for (const [key, value] of Object.entries(config.device || {})) {
+    const n = Number(key)
+    device[n] = (n === 49 || n === 53) ? Number(value) : Buffer.from(String(value), "utf8")
+  }
+  device[20] = Buffer.from(mac, "ascii")
+  device[32] = Buffer.from(guid, "ascii")
+  device[42] = Buffer.from("Synthetic Ethernet Adapter,6," + mac + ";", "ascii")
+  return device
+}
+
+/**
+ * 用指定 MAC 申请一个 qimei36。
+ *
+ * @param {string} mac 形如 "02:00:00:8a:3f:19"
+ * @param {object} config qimei_default.json 的内容
+ * @param {{timeoutMs?: number}} [opts]
+ * @returns {Promise<{qimei36: string, fields: object}>}
+ */
+export async function generateQimei(mac, config, opts = {}) {
+  // ⚠ 必须按 Python 的 normalize_mac 归一化：去掉冒号、转小写。
+  //   直接拿 "02:00:00:8a:3f:19" 去算 guid / 填字段，device 会多 10 字节，
+  //   上游据此判为异常设备，只回一个 64 字符的占位 data。
+  const macHex = String(mac).replace(/[:-]/g, "").toLowerCase()
+  if (!/^[0-9a-f]{12}$/.test(macHex)) throw new Error(`MAC 格式非法: ${mac}`)
+
+  const guid = createHash("md5")
+    .update("qimei-experimental-mac-v1:" + macHex, "ascii")
+    .digest("hex")
+    .toUpperCase()
+
+  // ⚠ 时钟精度必须到 100ns 量级：Date.now() 只有毫秒，乘 10000 之后
+  //   低四位恒为 0，签名里的 fraction_us 就会是整千，上游据此判定异常并回占位响应
+  //   （实测：固定输入对拍一致，但实际请求只拿到 64 字符的空 data）。
+  //   用 hrtime 补足毫秒以下的精度。
+  const nowNs = BigInt(Date.now()) * 1000000n + (process.hrtime.bigint() % 1000000n)
+  const timestampMs = Number(nowNs / 1000000n)
+  const ticks100ns = nowNs / 100n
+
+  const header = buildHeader(config, guid, timestampMs)
+  const device = buildDevice(config, macHex, guid)
+
+  const innerKey = config.inner_key
+    ? Buffer.from(config.inner_key, "hex")
+    : FALLBACK_INNER_KEY
+  const key = randomBytes(16)
+  const iv = randomBytes(16)
+  const nonce = randomBytes(8)
+  const rsaPadding = randomNonZero(221)
+
+  const inner = encodeInnerFrame(
+    encodeHeader(header),
+    encodeDevicePayload(device),
+    { version: config.inner_version ?? 1, key: innerKey },
+  )
+
+  const signingCfg = config.signing || {}
+  const body = encodePacket(inner, {
+    appKey: Buffer.from(config.app_key, "ascii"),
+    rsaPublicKeyPem: config.rsa_public_key_pem,
+    key,
+    iv,
+    nonce,
+    timestampMs,
+    ticks100ns,
+    signing: {
+      version: signingCfg.version ?? 0,
+      seed8: Buffer.from(signingCfg.seed8_hex || "0000000000000000", "hex"),
+      tail4: Buffer.from(signingCfg.tail4_hex || "00000000", "hex"),
+      enabled: signingCfg.enabled !== false,
+    },
+    rsaPadding,
+  })
+
+  const headers = { ...(config.headers || {}), "Accept-Encoding": "identity" }
+  const response = await fetch(config.endpoint, {
+    method: "POST",
+    headers,
+    body,
+    redirect: "manual",
+    signal: AbortSignal.timeout(opts.timeoutMs ?? 8000),
+  })
+  const text = await response.text()
+  if (!response.ok) {
+    throw new Error(`QIMEI 上游 HTTP ${response.status}: ${text.slice(0, 200)}`)
+  }
+  return decodeResponse(text, { key, iv })
+}
