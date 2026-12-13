@@ -15,6 +15,7 @@
 
 import { randomBytes } from "node:crypto"
 import { fetchUskeySync, fetchQimeiSync, fetchPairSync } from "./uskey-service.mjs"
+import { mintUskey } from "./local-uskey.mjs"
 import { createRequire } from "node:module"
 import { existsSync } from "node:fs"
 import { dirname, join } from "node:path"
@@ -131,6 +132,7 @@ export function fingerprintHint() {
     : "本地生成设备指纹（无需 native/ 目录）"
 }
 
+
 /**
  * 一次取回「uskey + 同源 qimei36」。
  *
@@ -142,9 +144,36 @@ export function fingerprintHint() {
  * @returns {{ uskey: string, qimei36: string }}
  */
 export function pairOf(busInfo, guid = "") {
+  const openid = openidOfBusInfo(busInfo)
+  // ① 本地签：qimei36 每账号固定，缓存过就直接算，省掉一次 HTTP 往返
+  if (busInfo && openid) {
+    const cached = qimeiCache.get(openid)
+    if (cached) {
+      try {
+        const uskey = mintUskey(cached, busInfo)
+        if (uskey) return { uskey, qimei36: cached }
+      } catch {
+        // 签不出来（长度不对等）就作废缓存，落回服务端
+        qimeiCache.delete(openid)
+      }
+    }
+  }
+  // ② 回退：问本机出票桥，顺带把 qimei36 记下来
   if (busInfo) {
     const p = fetchPairSync(busInfo, guid)
-    if (p.uskey) return p
+    if (p.uskey) {
+      if (openid && p.qimei36) qimeiCache.set(openid, p.qimei36)
+      return p
+    }
   }
   return { uskey: "", qimei36: "" }
+}
+
+/** qimei36 按 openid 缓存 —— 同一个账号的设备指纹不会变 */
+const qimeiCache = new Map()
+
+/** 从 bus_info 里取 originOpenID（出票桥也是按这个分配设备的） */
+function openidOfBusInfo(busInfo) {
+  const m = /(?:^|&)originOpenID=([^&\\s]+)/.exec(String(busInfo || ""))
+  return m ? m[1] : ""
 }
