@@ -9,6 +9,7 @@ GET  /devices -> {"ok":true,"devices":{openid:{mac,qimei36,source,created}}}
 qimei36 来源优先级（按请求里的 originOpenID 逐个解析）：
   1. 环境变量 MARVIS_QIMEI36          （全局强制，运维用）
   2. config.json（同目录，或 MARVIS_CONFIG 指定）的 marvis_qimei36
+     —— 只绑定一个账号（owner，首个请求方），其他账号一律走随机设备
   3. data/qimei-devices.json 里该 openid 的历史记录
   4. 都没有 → 生成随机单播 MAC → 向服务器签发 → 落盘（每账号独立设备）
 
@@ -128,9 +129,28 @@ def qimei_for(openid):
     if env:
         return env, "env"
 
-    # ② config 里的真机值：全局共用
+    # ② config 里的真机值：固定绑定一个账号（owner），不转手
+    #    · 首个来请求的账号成为 owner，永久记住它的 openid
+    #    · 其他账号一律走随机设备；owner 被删期间真机值闲置，不转让
+    #    · owner 账号加回来即重新启用
     cfg = _config_qimei()
-    if cfg:
+    if cfg and openid:
+        with _LOCK:
+            owner = _MEM.get("_real_owner", "")
+            if not owner:
+                owner = openid
+                _MEM["_real_owner"] = owner
+                print("[uskey] 账号 %s.. 绑定真机 qimei36（owner，固定）"
+                      % openid[:8], flush=True)
+            if openid == owner:
+                rec = _MEM.get(openid)
+                if not isinstance(rec, dict) or not rec.get("qimei36"):
+                    _MEM[openid] = {"mac": "real-device", "qimei36": cfg,
+                                    "source": "real", "created": _now()}
+                _save_state()
+                return cfg, "real-owner"
+        # 非 owner 继续往下走随机路径
+    elif cfg:
         return cfg, "config"
 
     # ③ bus_info 里没有 originOpenID —— 说明调用链本身有问题。
@@ -177,7 +197,8 @@ class H(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         if path == "/health":
             with _LOCK:
-                n = len([r for r in _MEM.values() if r.get("qimei36")])
+                n = len([r for r in _MEM.values()
+                         if isinstance(r, dict) and r.get("qimei36")])
             mode = "env" if os.environ.get("MARVIS_QIMEI36") else (
                 "config" if _config_qimei() else "per-device")
             return self._json(200, {"ok": True, "backend": "python", "mode": mode,
@@ -185,12 +206,19 @@ class H(BaseHTTPRequestHandler):
         if path == "/devices":
             with _LOCK:
                 mask = {}
+                owner = _MEM.get("_real_owner") or ""
                 for oid, r in _MEM.items():
-                    mask[oid[:8] + "…"] = {"mac": r.get("mac"),
-                                          "qimei36": (r.get("qimei36") or "")[:12] + "…",
-                                          "source": r.get("source"),
-                                          "created": r.get("created")}
-            return self._json(200, {"ok": True, "devices": mask, "state_ok": _STATE_OK})
+                    if oid == "_real_owner" or not isinstance(r, dict):
+                        continue
+                    mask[oid[:8] + "…"] = {
+                        "mac": r.get("mac"),
+                        "qimei36": (r.get("qimei36") or "")[:12] + "…",
+                        "source": r.get("source"),
+                        "created": r.get("created"),
+                        "real_owner": (oid == owner)}
+            return self._json(200, {"ok": True, "devices": mask,
+                                    "real_owner": (owner[:8] + "…") if owner else "",
+                                    "state_ok": _STATE_OK})
         if path == "/qimei36":
             # 兼容旧的单值接口：不带参数时返回"全局值"，没有则说明需要用 /uskey
             cfg = _config_qimei() or (os.environ.get("MARVIS_QIMEI36") or "").strip()
@@ -202,7 +230,32 @@ class H(BaseHTTPRequestHandler):
         return self._json(404, {"ok": False, "error": "not found"})
 
     def do_POST(self):
-        if self.path.split("?")[0] != "/uskey":
+        path0 = self.path.split("?")[0]
+
+        if path0 == "/devices/forget":
+            # 删除账号时调用：清掉它的设备记录。
+            # 注意：不清 _real_owner —— owner 被删期间真机值闲置，该号回来即复用，
+            # 其他账号永不接管（用户 2026-12-14 定的规则）。
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+                body = json.loads(self.rfile.read(n) or b"{}")
+            except Exception:
+                body = {}
+            oid = (body.get("openid") or "").strip()
+            if not oid:
+                return self._json(400, {"ok": False, "error": "openid required"})
+            with _LOCK:
+                was_owner = (_MEM.get("_real_owner") == oid)
+                removed = _MEM.pop(oid, None)
+                _save_state()
+            print("[uskey] forget %s..  记录=%s  owner=%s"
+                  % (oid[:8], "有" if removed else "无",
+                     "是（真机值保留闲置，该号回来即复用）" if was_owner else "否"),
+                  flush=True)
+            return self._json(200, {"ok": True, "removed": bool(removed),
+                                    "was_owner": was_owner})
+
+        if path0 != "/uskey":
             return self._json(404, {"ok": False, "error": "not found"})
         try:
             n = int(self.headers.get("Content-Length") or 0)
@@ -234,14 +287,20 @@ def _bootstrap():
     """启动时把磁盘记录读进内存；若配置了真机值则顺带打印。"""
     with _LOCK:
         for oid, rec in _load_state().items():
-            if rec.get("qimei36"):
+            if oid == "_real_owner":
+                _MEM["_real_owner"] = rec if isinstance(rec, str) else ""
+                continue
+            if isinstance(rec, dict) and rec.get("qimei36"):
                 _MEM[oid] = rec
     cfg = _config_qimei()
     env = (os.environ.get("MARVIS_QIMEI36") or "").strip()
     if env:
         print("[uskey] 全局强制 qimei36（env），忽略账号级分配", flush=True)
     elif cfg:
-        print("[uskey] 使用真机 qimei36 %s…（config），所有账号共用" % cfg[:12], flush=True)
+        _o = _MEM.get("_real_owner") or ""
+        print("[uskey] 真机 qimei36 %s… 固定绑定账号 %s（其余走随机）"
+              % (cfg[:12], (_o[:8] + "..") if _o else "未绑定，等首个账号"),
+              flush=True)
     else:
         print("[uskey] 未配置真机值 → 按 originOpenID 分配独立随机设备，已存 %d 个"
               % len(_MEM), flush=True)

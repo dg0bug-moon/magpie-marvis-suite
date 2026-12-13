@@ -1,5 +1,53 @@
 # 更新记录
 
+## 0.2.80 — 2026-12-14
+
+### 真机 qimei36 改为单账号固定绑定
+
+之前 `config.json` 里的 `marvis_qimei36` 是**所有账号共用**。多账号共用一台设备
+会被上游按「设备指纹 + 登录态 + 出口 IP」看成"一台设备挂多个号"，号越多风险越高。
+
+新规则：
+
+| 情况 | 行为 |
+|---|---|
+| 首个请求的账号 | 绑定真机值，写进 `_real_owner` 永久记住 |
+| 其他账号 | 一律随机 MAC → 向官方申请独立 qimei36 |
+| 绑定账号被删 | 真机值闲置，**不转给其他账号** |
+| 绑定账号加回来 | 自动重新启用真机值 |
+| 想换绑 | 删 state 里的 `_real_owner` 后重启 |
+
+新增 `POST /devices/forget {"openid": "…"}`：删号时清理设备记录，
+`was_owner` 字段告诉你删的是不是真机值的持有者。
+
+**默认行为没有变化**：没有真机值时全部账号走随机设备 —— 这才是主路径。
+
+### 修三处 `_real_owner` 类型错误
+
+`_real_owner` 是字符串，混在设备字典里会被当成设备记录：
+
+- `_bootstrap()` 启动时 `rec.get("qimei36")` → `AttributeError`，服务起不来
+- `/health` 计数 `[r for r in _MEM.values() if r.get(...)]` 同样崩
+- `/devices` 遍历时 `.get()` 崩
+
+三处都改为先判 `isinstance(r, dict)`，且 `/devices` 单独返回 `real_owner` 字段。
+
+### 验证
+
+干净目录 `cp -r examples/uskey-service/* /tmp/fresh/`，7 步全过：
+
+```
+A 首次      → real-owner
+C 首次      → new:22:c1:a8:cb:9c:b2
+forget A    → was_owner=True
+C 再次      → 仍是随机设备（不继承）
+D 首次      → new:be:3c:a7:85:87:f5
+A 回来      → real-owner（自动恢复）
+/devices    → real_owner 正确标注
+```
+
+生产 HK 主号 `5A428647…` 绑真机值、次号 `0322F658…` 走随机，端到端 200 (1.1s)。
+
 ## 0.2.79 — 2026-12-14
 
 ### CONTRIBUTING.md 加一条「改名前先 grep 全仓库」

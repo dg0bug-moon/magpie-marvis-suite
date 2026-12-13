@@ -61,11 +61,35 @@ Environment=MARVIS_USKEY_URL=http://127.0.0.1:4617/uskey
 
 **每个账号一台独立虚拟设备**，不是所有账号共用一个。生成一次后永久复用。
 
-### 想固定用某个设备
+### 想固定用某个设备（真机值单绑）
+
+手里有从真实 Marvis 客户端抠出来的 qimei36 时，**只能给一个账号用**：
+
+```json
+// config.json（与 uskey_service.py 同目录）
+{"marvis_qimei36": "ae4d11adae8bf584ed1aed8730001911ac06"}
+```
+
+规则：
+
+| 情况 | 行为 |
+|---|---|
+| 第一个来请求的账号 | 绑定真机值，永久记住（`_real_owner`） |
+| 其他账号 | 一律随机 MAC → 向官方申请独立 qimei36 |
+| 绑定的账号被删 | 真机值**闲置**，不转给别的账号 |
+| 绑定的账号加回来 | 自动重新启用真机值 |
+| 想换绑 | 删 `qimei-devices.json` 里的 `_real_owner` 字段，重启 |
+
+**为什么不共用**：上游按「设备指纹 + 登录态 + 出口 IP」关联，
+同一 qimei36 挂 N 个号会被看成"一台设备批量操作"，号越多风险越高。
+
+**没有真机值怎么办**：什么都不用配，全部账号走随机设备即可 ——
+这才是主路径，真机值只是少数人手里才有的特例。
+
+删号时调一次接口清理记录：
 
 ```bash
-# 全局（所有账号共用，和我们生产一样）
-export MARVIS_QIMEI36=ae4d11adae8bf584ed1aed8730001911ac06
+curl -X POST localhost:4617/devices/forget -d '{"openid":"<账号openid>"}'
 ```
 
 真机值从装了 Marvis 客户端的机器取，见 README 的「取 qimei36」一节。

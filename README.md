@@ -20,8 +20,8 @@ OpenCode —— 不用 API key，用你的 **QQ 或微信** 登录。
 
 ```bash
 # ① 装插件（zip 解开的目录最稳；npm 未发布时用 github:）
-unzip magpie-marvis-2api-0.2.77.zip -d ~/magpie-marvis-2api-0.2.77
-magpie plugin add ~/magpie-marvis-2api-0.2.77
+unzip magpie-marvis-2api-0.2.80.zip -d ~/magpie-marvis-2api-0.2.80
+magpie plugin add ~/magpie-marvis-2api-0.2.80
 
 # ② 出票：Windows 把客户端 4 个文件放进 <插件目录>/native/；
 #    Linux 起一个出票服务（examples/uskey-service/），再设
@@ -97,7 +97,7 @@ Marvis 免费账号 **一个号每天 1000 万计费 token**（`total_tokens`）
 ```bash
 magpie plugin add magpie-marvis-2api                       # npm（若已发布）
 magpie plugin add github:try2223/magpie-marvis-2api        # 直接从 GitHub
-magpie plugin add ./magpie-marvis-2api-0.2.77            # 下载 Release 里的 zip 解开后指向这个目录
+magpie plugin add ./magpie-marvis-2api-0.2.80            # 下载 Release 里的 zip 解开后指向这个目录
 ```
 
 装完登录。命令行：
@@ -145,7 +145,9 @@ GET  /qimei36                                 →  {"qimei36": "…"}
 `beacon_wrapper.dll` 放进插件目录的 `native/`，插件直接调它们，不经 HTTP。
 
 `qimei36` 必须与 uskey 同源（同一台设备），否则上游判 403。没有真机值时，
-参考实现会**按账号自动生成随机设备**（每个 `originOpenID` 一台独立虚拟设备），
+参考实现会**按账号自动生成随机设备**（每个 `originOpenID` 一台独立虚拟设备）。
+有真机值时**只绑定一个账号**（首个请求方），其余账号仍走随机设备，不共用 ——
+同一 qimei36 挂多个号会被上游看成"一台设备批量操作"。
 见 [docs/uskey-service.md](./docs/uskey-service.md)。
 
 ## 一个 uskey 只能用两次
