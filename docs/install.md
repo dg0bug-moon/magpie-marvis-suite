@@ -8,7 +8,7 @@
 ## 0. 这个插件缺什么、需要你补什么
 
 ```
-插件本体        装上去就有（额度、模型列表、8 个模型、首行改写都在里面）
+插件本体        装上去就有（额度、模型列表、5 个对外模型、首行改写都在里面）
 登录态          你自己 QQ/微信 登录一次（30 天，自动续）
 出票            ← 唯一需要动手的地方：上游要求 uskey 每次请求现算
 qimei36         ← 从一台真跑过 Marvis 客户端的机器上取一次
@@ -22,8 +22,8 @@ qimei36         ← 从一台真跑过 Marvis 客户端的机器上取一次
 
 ```bash
 # ① 下载 Release 里的 zip，解开指向目录（不需要 git、不需要 npm 账号）
-unzip magpie-marvis-2api-0.2.74.zip -d ~/magpie-marvis-2api-0.2.74
-magpie plugin add ~/magpie-marvis-2api-0.2.74
+unzip magpie-marvis-2api-0.2.77.zip -d ~/magpie-marvis-2api-0.2.77
+magpie plugin add ~/magpie-marvis-2api-0.2.77
 
 # ② 直接从 GitHub
 magpie plugin add github:try2223/magpie-marvis-2api
@@ -150,21 +150,22 @@ magpie plugin list          # 8 models + signed in
 curl -s http://127.0.0.1:3424/v1/chat/completions \
   -H "Authorization: Bearer <magpie key>" \
   -H "Content-Type: application/json" \
-  -d '{"model":"marvis/deepseek-v4-1-flash-261017",
+  -d '{"model":"marvis/deepseek-v4.1-flash-1017",
        "messages":[{"role":"user","content":"hi"}],"max_tokens":16}'
 ```
 
-**8 个模型**：
+**5 个对外模型**（0.2.70 起 Claude/GPT 槽位已在免费号上屏蔽）：
 
 ```
-deepseek-v4-1-flash-261017              1M
-deepseek-v4-1-flash-261017-antidowngrade
-deepseek-v4-flash-ga-260731             1M
-hy3                                     1M
-claude-sonnet-4-6 / claude-opus-4-6     这两个可能回落到 deepseek，看返回体的 model
-gpt-5.4-2026-03-05
-HY-Vision-2.0-instruct                  32K
+deepseek-v4.1-flash-1017                1M   主力
+deepseek-v4.1-flash-1017-antidowngrade  1M   防降级通道（账号被改路由时用它）
+deepseek-v4-flash-ga-260731             1M   旧快照
+hy4-flash                               1M   槽位内部名叫 hy3
+HY-Vision-2.0-instruct                  32K  唯一能识图
 ```
+
+旧名 `deepseek-v4-1-flash-261017`（连字符）和 `hy3` 仍可写，插件会自动归一，
+不会 400 —— 但它们不是上游合法的 `model` 值，手工拼请求时别直接用。
 
 ---
 

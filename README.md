@@ -20,8 +20,8 @@ OpenCode —— 不用 API key，用你的 **QQ 或微信** 登录。
 
 ```bash
 # ① 装插件（zip 解开的目录最稳；npm 未发布时用 github:）
-unzip magpie-marvis-2api-0.2.74.zip -d ~/magpie-marvis-2api-0.2.74
-magpie plugin add ~/magpie-marvis-2api-0.2.74
+unzip magpie-marvis-2api-0.2.77.zip -d ~/magpie-marvis-2api-0.2.77
+magpie plugin add ~/magpie-marvis-2api-0.2.77
 
 # ② 出票：Windows 把客户端 4 个文件放进 <插件目录>/native/；
 #    Linux 起一个出票服务（examples/uskey-service/），再设
@@ -41,7 +41,7 @@ magpie accounts          # ● marvis 账号1  令牌用量 24% …
 
 | | |
 |---|---|
-| **模型** | DeepSeek V4.1 Flash（主路由 + 防降级路由，**两条都能识图**）、DeepSeek V4 Flash、Hy3、Claude Sonnet 4.6、Claude Opus 4.6、GPT-5.4、HY-Vision 2.0 instruct —— 共 8 个模型 |
+| **模型** | DeepSeek V4.1 Flash（主路由 + 防降级路由，**两条都能识图**）、DeepSeek V4 Flash、hy4-flash、HY-Vision 2.0 instruct —— **共 5 个对外模型**（Claude/GPT 槽位在免费号上无权限，已在 0.2.70 屏蔽） |
 | **额度** | 一个号每天 1000 万**计费** token（缓存免费 + 输入输出五折，实际能跑 2000 万～5000 万+） |
 | **流式** | ✅ SSE 逐 token |
 | **思考** | ✅ `reasoning_content` 可见 |
@@ -97,7 +97,7 @@ Marvis 免费账号 **一个号每天 1000 万计费 token**（`total_tokens`）
 ```bash
 magpie plugin add magpie-marvis-2api                       # npm（若已发布）
 magpie plugin add github:try2223/magpie-marvis-2api        # 直接从 GitHub
-magpie plugin add ./magpie-marvis-2api-0.2.74            # 下载 Release 里的 zip 解开后指向这个目录
+magpie plugin add ./magpie-marvis-2api-0.2.77            # 下载 Release 里的 zip 解开后指向这个目录
 ```
 
 装完登录。命令行：
@@ -130,15 +130,23 @@ magpie plugin login marvis
 export MARVIS_USKEY_URL=http://127.0.0.1:4617/uskey
 ```
 
-出票服务需要能加载官方 Beacon/Qimei SDK 并调用 `getUskey(businessId, bus_info)`：
+出票服务只需要两个只读端点：
 
-- **Windows**：把客户端的 `beacon_napi.node` + `qimei.dll` + `beacon_sdk.dll` +
-  `beacon_wrapper.dll` 放进插件目录的 `native/`，插件会直接调它们（不经过 HTTP）；
-- **Linux / NAS**：用 qemu 跑 Android 的 `libqimei.so` 出票（一条 332 字符的真票，
-  约 80 ms），对外只需实现两个只读端点：
-  `POST /uskey {"bus_info","guid"} → {"uskey"}`、`GET /qimei36 → {"qimei36"}`。
+```
+POST /uskey   {"bus_info": "…", "guid": "…"}  →  {"uskey": "…", "qimei36": "…"}
+GET  /qimei36                                 →  {"qimei36": "…"}
+```
 
-`qimei36` 也必须与 uskey 同源（同一台设备），否则上游同样判 403。
+**Linux / NAS 上推荐纯 Python 实现**（仓库 `examples/uskey-service/`，17~19 ms 出票，
+零图形依赖、不需要 qemu）：它用 AES-128-CBC + TEA 直接算出 uskey，只用标准库加
+`httpx` + `cryptography` 两个包。
+
+**Windows** 也可以把客户端的 `beacon_napi.node` + `qimei.dll` + `beacon_sdk.dll` +
+`beacon_wrapper.dll` 放进插件目录的 `native/`，插件直接调它们，不经 HTTP。
+
+`qimei36` 必须与 uskey 同源（同一台设备），否则上游判 403。没有真机值时，
+参考实现会**按账号自动生成随机设备**（每个 `originOpenID` 一台独立虚拟设备），
+见 [docs/uskey-service.md](./docs/uskey-service.md)。
 
 ## 一个 uskey 只能用两次
 
@@ -162,14 +170,13 @@ magpie accounts                   # ● 在岗  ○ 待命（前面的用完自�
 - **非官方**：Marvis 随时可能改协议。改了就提 issue。
 - **登录态 30 天**：`refresh` 会**成对轮换** token，旧的立刻失效。插件已经串行化了刷新
   （同账号同时只允许一次），但如果你在 Marvis 客户端里也登录同一个号，两边会互相打掉。
-- **跨平台**：出票服务可在 Linux 上用 qemu 实现（见上节），「从本机 Marvis 导入」这条登录路仅在 Windows 可用。
+- **跨平台**：出票服务在 Linux 上可用纯 Python 实现（见上节，不需要 qemu）；「从本机 Marvis 导入」这条登录路仅在 Windows 可用。
 - **一个 qimei36 只给一台机器用**：两台同时用会互相踩，表现是「刚还能用，突然所有请求 403」。
 - **`/v1/chat/completions` 不需要 UAL 签名**：那是 `/v3/*` 业务接口的事。把签名头加到模型
   网关上会从 `403 风控` 变成 `401 登录态过期`。
 - **模型槽位与实际模型不总是一一对应**（实测，2026-12-07 免费号）：
-  - `deepseek-v4-1-flash-261017` / `hy3` / `HY-Vision-2.0-instruct` 正常；
-    `hy3` 槽位背后实际跑的是 `hy4-flash` —— 插件会把响应体的 `model` 原样透传，
-      路由记录里因此会显示「实际 hy4-flash」，这是真实情况，不是 bug
+  - `deepseek-v4.1-flash-1017` / `hy4-flash` / `HY-Vision-2.0-instruct` 正常
+    （`hy4-flash` 的槽位内部名叫 `hy3`，上游回的 model 就是 `hy4-flash`，这是真实情况）
   - `claude-sonnet-4-6` / `claude-opus-4-6` / `gpt-5.4` 在免费号上回
     `4130001 无效模型id`，插件翻成 `404 model_unavailable`，magpie 会搁置该模型；
       有权限的套餐应该能用，但本仓库没有验证过
@@ -177,7 +184,7 @@ magpie accounts                   # ● 在岗  ○ 待命（前面的用完自�
   回这个占位符，宿主拿它和请求名一比会误报「被换了模型」。插件只替换这一种字面量，
   其他模型名一律原样透传（不掩盖真实信号）。
 
-出票服务怎么搭（含 Windows 直连 native/、Linux 用 qemu 跑安卓库、qimei36 怎么取）：
+出票服务怎么搭（含 Windows 直连 native/、Linux 纯 Python、qimei36 怎么取或自动生成）：
 见 [docs/install.md](./docs/install.md)（装插件 → 配出票 → 登录 → 验证的完整流程）与
 [docs/uskey-service.md](./docs/uskey-service.md)（出票服务接口与三条落地路径），
 仓库里带了一份可直接用的参考实现 `examples/uskey-service/`。
@@ -209,7 +216,7 @@ magpie accounts                   # ● 在岗  ○ 待命（前面的用完自�
 3. **`bus_info` 里的 `model` 必须和请求体的 `model` 一字不差**，否则 403 `4100404`。
    插件已经保证这一点；手工拼请求的人容易踩。
 
-本插件 0.2.74 起把主槽位从 `main-auto` 换成 `deepseek-v4.1-flash-external`：
+本插件 0.2.71 起把主槽位从 `main-auto` 换成 `deepseek-v4.1-flash-external`：
 返回体天然就是真实模型名，不再需要改写 `"default"`，也不会再有 swapped 误报。
 老配置里写 `marvis/main-auto` 的会自动归一到新槽位。
 
