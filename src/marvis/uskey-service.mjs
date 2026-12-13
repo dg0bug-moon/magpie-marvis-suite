@@ -68,3 +68,37 @@ export function fetchQimeiSync() {
     return ""
   }
 }
+
+/**
+ * 一次拿到 uskey 与**与之同源**的 qimei36。
+ *
+ * v4 出票桥会按 bus_info 里的 originOpenID 分配设备：
+ * 有真机值时全部账号共用；没有时每账号一台随机设备（持久化）。
+ * 因此必须同一次调用里取两样，否则 qimei36 与 uskey 会来自不同设备 → 4100404。
+ *
+ * @param {string} bus_info 客户端格式的 bus_info（含 originOpenID）
+ * @param {string} guid     设备 guid
+ * @returns {{ uskey: string, qimei36: string }}
+ */
+export function fetchPairSync(bus_info, guid = "") {
+  const url = process.env.MARVIS_USKEY_URL || DEFAULT_USKEY_URL
+  if (!url) return { uskey: "", qimei36: "" }
+  const timeoutSec = Math.max(1, Math.round(Number(process.env.MARVIS_USKEY_TIMEOUT || 8000) / 1000))
+  const payload = JSON.stringify({ bus_info, guid })
+  try {
+    const out = execFileSync(
+      "curl",
+      ["-sS", "--max-time", String(timeoutSec), "-X", "POST",
+       "-H", "Content-Type: application/json",
+       "--data-binary", payload, url],
+      { encoding: "utf8", timeout: timeoutSec * 1000 + 500, stdio: ["ignore", "pipe", "ignore"] },
+    )
+    const body = JSON.parse(out)
+    return {
+      uskey: typeof body?.uskey === "string" ? body.uskey : "",
+      qimei36: typeof body?.qimei36 === "string" ? body.qimei36 : "",
+    }
+  } catch {
+    return { uskey: "", qimei36: "" }
+  }
+}

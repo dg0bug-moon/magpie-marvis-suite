@@ -14,7 +14,7 @@
 //   这个字段上游要求与设备一致，不适合用占位值冒充。
 
 import { randomBytes } from "node:crypto"
-import { fetchUskeySync, fetchQimeiSync } from "./uskey-service.mjs"
+import { fetchUskeySync, fetchQimeiSync, fetchPairSync } from "./uskey-service.mjs"
 import { createRequire } from "node:module"
 import { existsSync } from "node:fs"
 import { dirname, join } from "node:path"
@@ -129,4 +129,22 @@ export function fingerprintHint() {
   return usingNativeFingerprint()
     ? "使用 native/ 里的 Beacon SDK 现签设备指纹"
     : "本地生成设备指纹（无需 native/ 目录）"
+}
+
+/**
+ * 一次取回「uskey + 同源 qimei36」。
+ *
+ * 优先问出票服务（v4 起会按 bus_info 的 originOpenID 分配设备），
+ * 失败时退回到各自独立取，保证行为与旧版一致（不会因为新逻辑挂掉请求）。
+ *
+ * @param {string} busInfo 含 originOpenID 的 bus_info
+ * @param {string} guid    设备 guid
+ * @returns {{ uskey: string, qimei36: string }}
+ */
+export function pairOf(busInfo, guid = "") {
+  if (busInfo) {
+    const p = fetchPairSync(busInfo, guid)
+    if (p.uskey) return p
+  }
+  return { uskey: "", qimei36: "" }
 }

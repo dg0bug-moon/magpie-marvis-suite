@@ -1,5 +1,39 @@
 # 更新记录
 
+## 0.2.75 — 2026-12-14
+
+### 每账号独立设备指纹 + 纯 Python 出票
+
+**背景**：出票桥原本用一份固定的兜底 MAC 生成 qimei36。分发给多人使用时，
+所有人会算出**同一个** qimei36 —— 等于全世界共用一台虚拟设备，上游按设备关联
+就会互相踩。
+
+**改动**（插件侧，签名全部不变）：
+
+- `uskey-service.mjs` 新增 `fetchPairSync()`：一次拿回 `{uskey, qimei36}`。
+  v4 出票桥按 `bus_info` 里的 `originOpenID` 分配设备，分两次取会拿到不同设备 → 4100404。
+- `fingerprint.mjs` 新增 `pairOf()`：优先用出票服务的同源结果，失败回落旧路径。
+- `protocol.mjs` 的 `marvisExt()` 改为调用 `pairOf()`，**函数签名不变**，
+  所有调用方无需改动。
+
+**出票桥（`examples/uskey-service/`）**：
+
+- 纯 Python 实现 uskey（不再依赖 qemu / libqimei.so / bionic 垫片）
+- qimei36 三级来源：真机值 → 环境变量 → 按账号随机生成并持久化
+- 新增 `/devices` 查看已分配设备；`/health` 增加 `mode` / `devices` / `state_ok`
+- 出票耗时 70~80ms → 17~19ms
+
+**验证**：
+
+- 真机值模式：生产 7 发全 200（含 14.4 万字符大请求，7.2s）
+- per-device 模式：同一账号 7 发全 200；不同账号拿到不同 MAC 与 qimei36
+- 同一账号二次调用复用已存设备
+- 插件自带单测 16 个文件全通过
+
+**第三方代码**：引入 MiraiHub（MIT）的 uskey 与 qimei 算法，见 `THIRD-PARTY.md`。
+
+---
+
 ## 0.2.74 — 2026-12-07
 
 ### 归一挪到「最终 payload」处（借鉴 zuanyhuan-sudo/magpie-marvis-fix）

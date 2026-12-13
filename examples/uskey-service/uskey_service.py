@@ -1,39 +1,169 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""出票服务参考实现（接口壳）—— 只依赖标准库。
+"""本机出票服务 v4：纯 Python 现算 uskey + 按账号隔离设备身份。
 
-它不做逆向，只负责把 magpie 插件的请求转给你自己的出票命令：
+POST /uskey   {"bus_info": "...", "guid": "..."}  -> {"ok":true,"uskey":"...","len":N,"qimei_source":"..."}
+GET  /health  -> {"ok":true,"devices":N,"backend":"python","sources":{...}}
+GET  /devices -> {"ok":true,"devices":{openid:{mac,qimei36,source,created}}}
 
-    MARVIS_QIMEI36=<36 位十六进制>            # 必填，这台设备的真机指纹
-    MARVIS_MINT_CMD="node mint-win.mjs"       # 必填，argv[1]=bus_info，stdout=票据
-    USKEY_PORT=4617                           # 可选
+qimei36 来源优先级（按请求里的 originOpenID 逐个解析）：
+  1. 环境变量 MARVIS_QIMEI36          （全局强制，运维用）
+  2. /opt/marvis/config.json 的 marvis_qimei36（真机值，生产在用）
+  3. data/qimei-devices.json 里该 openid 的历史记录
+  4. 都没有 → 生成随机单播 MAC → 向服务器签发 → 落盘（每账号独立设备）
 
-启动后：
-
-    POST /uskey      {"bus_info": "...", "guid": "..."}  →  {"uskey": "..."}
-    GET  /qimei36                                         →  {"qimei36": "..."}
-    GET  /health
-
-只监听 127.0.0.1，不要暴露到公网。
+算法：MiraiHub（MIT, Copyright (c) 2026 HanHan666666）
+      uskey_local.py / qimei_generate.py
 """
+import asyncio
 import json
 import os
-import shlex
-import subprocess
+import re
+import secrets
 import sys
+import threading
+from datetime import datetime, timezone, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs
 
-QIMEI = (os.environ.get("MARVIS_QIMEI36") or "").strip()
-MINT_CMD = os.environ.get("MARVIS_MINT_CMD") or ""
+_HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, _HERE)
+sys.path.insert(0, os.path.join(_HERE, "qimei_pkg"))
+
+from uskey_local import mint_uskey  # noqa: E402
+
+CONFIG_PATH = os.environ.get("MARVIS_CONFIG") or os.path.join(_HERE, "config.json")
+STATE_PATH = os.environ.get("MARVIS_STATE") or os.path.join(_HERE, "qimei-devices.json")
 PORT = int(os.environ.get("USKEY_PORT", "4617"))
-TIMEOUT = float(os.environ.get("MARVIS_MINT_TIMEOUT", "10"))
+TZ = timezone(timedelta(hours=8))
+
+_LOCK = threading.Lock()
+_MEM = {}          # openid -> {mac, qimei36, source, created}
+_STATE_OK = True   # 落盘失败时只警告，不影响出票
 
 
-class Handler(BaseHTTPRequestHandler):
+def _now():
+    return datetime.now(TZ).isoformat(timespec="seconds")
+
+
+def _load_state():
+    global _STATE_OK
+    try:
+        with open(STATE_PATH, encoding="utf-8") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return {}
+    except Exception as e:
+        print("[uskey] state 读取失败: %s" % e, flush=True)
+        _STATE_OK = False
+        return {}
+
+
+def _save_state():
+    global _STATE_OK
+    try:
+        os.makedirs(os.path.dirname(STATE_PATH), exist_ok=True)
+        tmp = STATE_PATH + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(_MEM, f, ensure_ascii=False, indent=2, sort_keys=True)
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, STATE_PATH)
+    except Exception as e:
+        _STATE_OK = False
+        print("[uskey] state 写入失败: %s" % e, flush=True)
+
+
+def _config_qimei():
+    try:
+        with open(CONFIG_PATH, encoding="utf-8-sig") as f:
+            return (json.load(f).get("marvis_qimei36") or "").strip()
+    except Exception:
+        return ""
+
+
+def random_mac():
+    """随机本地管理单播 MAC：首字节 0x02 或 0x06/0x0a/0x0e，保证 &1==0。"""
+    b = bytearray(secrets.token_bytes(6))
+    b[0] = 0x02 | (b[0] & 0xFC)
+    if not any(b):
+        b[5] = 0x01
+    return ":".join("%02x" % x for x in b)
+
+
+def synth_qimei(mac):
+    """向服务器签发 qimei36。确定性：同一 MAC 永远同一结果。"""
+    try:
+        from pkg import qimei_generate as qg
+        import httpx
+    except Exception as e:
+        print("[uskey] 合成组件不可用: %s" % e, flush=True)
+        return ""
+
+    async def go():
+        cfg = qg.load_config("/opt/marvis/algo/miraihub/qimei_default.json")
+        async with httpx.AsyncClient(trust_env=False) as c:
+            return await qg.generate(mac, cfg, client=c)
+
+    try:
+        return asyncio.run(go())
+    except Exception as e:
+        print("[uskey] 签发失败 (%s): %s" % (mac, str(e)[:120]), flush=True)
+        return ""
+
+
+def openid_from_bus_info(bus_info):
+    """bus_info 里的 originOpenID 就是账号的唯一标识。"""
+    for part in bus_info.split("&"):
+        if part.startswith("originOpenID="):
+            v = part.split("=", 1)[1].strip()
+            if v:
+                return v
+    return ""
+
+
+def qimei_for(openid):
+    """按 openid 解析 qimei36，返回 (qimei36, source)。"""
+    # ① 环境变量：全局强制
+    env = (os.environ.get("MARVIS_QIMEI36") or "").strip()
+    if env:
+        return env, "env"
+
+    # ② config 里的真机值：全局共用
+    cfg = _config_qimei()
+    if cfg:
+        return cfg, "config"
+
+    # ③ 没有 openid 就无法做账号级隔离，直接用固定兜底
+    if not openid:
+        mac = "02:00:00:8a:3f:19"
+        q = synth_qimei(mac)
+        return q, ("fallback:" + mac) if q else "none"
+
+    # ④ 账号级：内存/磁盘里有就用
+    with _LOCK:
+        rec = _MEM.get(openid)
+        if rec and rec.get("qimei36"):
+            return rec["qimei36"], "device:" + rec.get("mac", "")
+
+        # ⑤ 首次见到这个账号 → 生成随机 MAC 并签发
+        mac = random_mac()
+        q = synth_qimei(mac)
+        if not q:
+            return "", "none"
+        _MEM[openid] = {"mac": mac, "qimei36": q,
+                        "source": "generated", "created": _now()}
+        _save_state()
+        print("[uskey] 新账号 %s.. → 设备 %s → qimei36 %s…"
+              % (openid[:8], mac, q[:12]), flush=True)
+        return q, "new:" + mac
+
+
+class H(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     def log_message(self, fmt, *args):
         sys.stderr.write("[uskey] " + (fmt % args) + "\n")
+        sys.stderr.flush()
 
     def _json(self, code, obj):
         body = json.dumps(obj, ensure_ascii=False).encode()
@@ -44,14 +174,35 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
-        if self.path == "/health":
-            return self._json(200, {"ok": True, "qimei36": bool(QIMEI), "mint": bool(MINT_CMD)})
-        if self.path == "/qimei36":
-            return self._json(200 if QIMEI else 500, {"ok": bool(QIMEI), "qimei36": QIMEI})
+        path = self.path.split("?")[0]
+        if path == "/health":
+            with _LOCK:
+                n = len([r for r in _MEM.values() if r.get("qimei36")])
+            mode = "env" if os.environ.get("MARVIS_QIMEI36") else (
+                "config" if _config_qimei() else "per-device")
+            return self._json(200, {"ok": True, "backend": "python", "mode": mode,
+                                    "devices": n, "state_ok": _STATE_OK})
+        if path == "/devices":
+            with _LOCK:
+                mask = {}
+                for oid, r in _MEM.items():
+                    mask[oid[:8] + "…"] = {"mac": r.get("mac"),
+                                          "qimei36": (r.get("qimei36") or "")[:12] + "…",
+                                          "source": r.get("source"),
+                                          "created": r.get("created")}
+            return self._json(200, {"ok": True, "devices": mask, "state_ok": _STATE_OK})
+        if path == "/qimei36":
+            # 兼容旧的单值接口：不带参数时返回"全局值"，没有则说明需要用 /uskey
+            cfg = _config_qimei() or (os.environ.get("MARVIS_QIMEI36") or "").strip()
+            if cfg:
+                return self._json(200, {"ok": True, "qimei36": cfg, "source": "global"})
+            return self._json(200, {"ok": False, "qimei36": "",
+                                    "source": "per-device",
+                                    "note": "qimei36 按账号分配，请用 POST /uskey"})
         return self._json(404, {"ok": False, "error": "not found"})
 
     def do_POST(self):
-        if self.path != "/uskey":
+        if self.path.split("?")[0] != "/uskey":
             return self._json(404, {"ok": False, "error": "not found"})
         try:
             n = int(self.headers.get("Content-Length") or 0)
@@ -62,31 +213,42 @@ class Handler(BaseHTTPRequestHandler):
         bus_info = (body.get("bus_info") or "").strip()
         if not bus_info:
             return self._json(400, {"ok": False, "error": "bus_info required"})
-        if not MINT_CMD:
-            return self._json(500, {"ok": False, "error": "MARVIS_MINT_CMD 未设置"})
-        if not QIMEI:
-            # 出票命令通常也要 qimei36；缺它出了票上游也会 403
-            sys.stderr.write("[uskey] 警告：MARVIS_QIMEI36 为空，出票大概率被上游拒绝\n")
 
+        openid = openid_from_bus_info(bus_info)
+        qimei, source = qimei_for(openid)
+        if not qimei:
+            return self._json(503, {"ok": False, "error": "qimei36 unavailable",
+                                    "qimei_source": source})
         try:
-            argv = shlex.split(MINT_CMD) + [bus_info]
-            env = dict(os.environ, MARVIS_QIMEI36=QIMEI)
-            out = subprocess.run(argv, capture_output=True, text=True,
-                                 timeout=TIMEOUT, env=env)
-        except subprocess.TimeoutExpired:
-            return self._json(504, {"ok": False, "error": "mint timeout"})
+            ticket = mint_uskey(qimei, bus_info, short=False)
         except Exception as e:
-            return self._json(500, {"ok": False, "error": "mint failed: %s" % str(e)[:160]})
+            return self._json(500, {"ok": False, "error": str(e)[:200]})
+        if not ticket:
+            return self._json(500, {"ok": False, "error": "mint returned empty"})
+        return self._json(200, {"ok": True, "uskey": ticket, "len": len(ticket),
+                                "qimei36": qimei, "qimei_source": source,
+                                "backend": "python"})
 
-        ticket = (out.stdout or "").strip()
-        if out.returncode != 0 or not ticket:
-            err = (out.stderr or "").strip().splitlines()
-            return self._json(500, {"ok": False, "error": (err[-1] if err else "mint 无输出")[:200]})
-        return self._json(200, {"ok": True, "uskey": ticket, "len": len(ticket)})
+
+def _bootstrap():
+    """启动时把磁盘记录读进内存；若配置了真机值则顺带打印。"""
+    with _LOCK:
+        for oid, rec in _load_state().items():
+            if rec.get("qimei36"):
+                _MEM[oid] = rec
+    cfg = _config_qimei()
+    env = (os.environ.get("MARVIS_QIMEI36") or "").strip()
+    if env:
+        print("[uskey] 全局强制 qimei36（env），忽略账号级分配", flush=True)
+    elif cfg:
+        print("[uskey] 使用真机 qimei36 %s…（config），所有账号共用" % cfg[:12], flush=True)
+    else:
+        print("[uskey] 未配置真机值 → 按 originOpenID 分配独立随机设备，已存 %d 个"
+              % len(_MEM), flush=True)
 
 
 if __name__ == "__main__":
-    srv = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
-    print("[uskey] listening on 127.0.0.1:%d  qimei36=%s  mint=%s"
-          % (PORT, "yes" if QIMEI else "MISSING", MINT_CMD or "MISSING"), flush=True)
+    _bootstrap()
+    srv = ThreadingHTTPServer(("127.0.0.1", PORT), H)
+    print("[uskey] listening on 127.0.0.1:%d  backend=python" % PORT, flush=True)
     srv.serve_forever()
