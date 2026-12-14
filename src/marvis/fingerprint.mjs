@@ -18,7 +18,7 @@ import { fetchPair } from "./uskey-service.mjs"
 import { mintUskey } from "./local-uskey.mjs"
 import { generateQimei } from "./qimei-client.mjs"
 import { createHash } from "node:crypto"
-import { readFileSync } from "node:fs"
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { existsSync } from "node:fs"
 import { dirname, join } from "node:path"
@@ -160,7 +160,10 @@ export async function pairOf(busInfo, guid = "") {
   if (busInfo) {
     const p = await fetchPair(busInfo, guid)
     if (p.uskey) {
-      if (openid && p.qimei36) qimeiCache.set(openid, p.qimei36)
+      if (openid && p.qimei36) {
+        qimeiCache.set(openid, p.qimei36)
+        saveQimeiCache()
+      }
       return p
     }
   }
@@ -178,6 +181,7 @@ export async function pairOf(busInfo, guid = "") {
         const uskey = mintUskey(qimei36, busInfo)
         if (uskey) {
           qimeiCache.set(openid, qimei36)
+          saveQimeiCache()
           return { uskey, qimei36 }
         }
       } catch (err) {
@@ -198,6 +202,49 @@ export async function pairOf(busInfo, guid = "") {
 
 /** qimei36 按 openid 缓存 —— 同一个账号的设备指纹不会变 */
 const qimeiCache = new Map()
+
+/**
+ * 磁盘缓存文件。放在 magpie 配置目录下，和它的其它状态放一起。
+ * 重启后能直接读回来，省掉「第一次请求现申请 qimei36」的 500~700ms。
+ */
+function qimeiCacheFile() {
+  const dir = process.env.MAGPIE_CONFIG
+    || (process.env.XDG_CONFIG_HOME ? join(process.env.XDG_CONFIG_HOME, "magpie") : "")
+    || join(process.env.HOME || "/root", ".config", "magpie")
+  return join(dir, "marvis-qimei-cache.json")
+}
+
+/** 启动时读回缓存；文件不存在或坏了就当空，不影响请求 */
+function loadQimeiCache() {
+  try {
+    const data = JSON.parse(readFileSync(qimeiCacheFile(), "utf8"))
+    for (const [openid, rec] of Object.entries(data)) {
+      const q = rec && typeof rec === "object" ? rec.qimei36 : rec
+      if (typeof q === "string" && /^[0-9a-f]{36}$/i.test(q)) qimeiCache.set(openid, q)
+    }
+  } catch {
+    /* 没有缓存文件是正常情况 */
+  }
+}
+
+/** 写回磁盘；失败静默（只读挂载 / 没权限时不该让请求挂掉） */
+function saveQimeiCache() {
+  try {
+    const data = {}
+    for (const [openid, q] of qimeiCache) {
+      data[openid] = { qimei36: q, at: new Date().toISOString() }
+    }
+    const file = qimeiCacheFile()
+    mkdirSync(dirname(file), { recursive: true })
+    const tmp = `${file}.tmp`
+    writeFileSync(tmp, JSON.stringify(data, null, 2), { mode: 0o600 })
+    renameSync(tmp, file)
+  } catch {
+    /* 写不进去就算了 */
+  }
+}
+
+loadQimeiCache()
 
 let localQimeiFailLogged = false
 
