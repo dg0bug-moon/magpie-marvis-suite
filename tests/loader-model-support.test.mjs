@@ -294,7 +294,8 @@ test("4100404 风控 → 429 risk_blocked（不能是 5xx，否则宿主会冷�
     const out = await res.json()
     assert.equal(out.error.code, "risk_blocked")
     assert.match(out.error.message, /设备指纹|出口/, "要说清是按设备/出口判的")
-    assert.match(out.error.message, /换账号没用/, "否则用户只会不停地换号")
+    assert.match(out.error.message, /换账号无效/, "否则用户只会不停地换号")
+    assert.doesNotMatch(out.error.message, /uskey 用完了/, "我们每次现签 uskey，不会用完")
   } finally {
     s.restore()
   }
