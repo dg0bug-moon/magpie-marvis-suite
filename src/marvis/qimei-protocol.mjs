@@ -74,7 +74,12 @@ export function decodeResponse(response, { key, iv }) {
     envelope = response
   } else {
     const text = Buffer.isBuffer(response) ? response.toString("utf8") : String(response)
-    envelope = JSON.parse(text)
+    if (!text.trim()) throw new Error("QIMEI 响应为空")
+    try {
+      envelope = JSON.parse(text)
+    } catch {
+      throw new Error(`QIMEI 响应不是 JSON: ${text.slice(0, 80)}`)
+    }
   }
   if (!envelope || typeof envelope !== "object") throw new Error("响应不是 JSON 对象")
   const code = envelope.code

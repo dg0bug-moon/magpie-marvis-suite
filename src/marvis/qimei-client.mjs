@@ -9,6 +9,34 @@ import { encodeHeader, encodeDevicePayload, encodeInnerFrame, FALLBACK_INNER_KEY
 import { encodePacket } from "./qimei-packet.mjs"
 import { decodeResponse } from "./qimei-protocol.mjs"
 
+/**
+ * 归一化 MAC 并做和 Python `normalize_mac` 同样的合法性检查。
+ *
+ * ⚠ 全零和多播地址必须拒绝：上游对这类 MAC 会回占位响应，
+ *   看起来是 "成功" 但拿不到真 qimei36，排查时极难定位。
+ */
+function normalizeMac(mac) {
+  const hex = String(mac || "").replace(/[:-]/g, "").toLowerCase()
+  if (!/^[0-9a-f]{12}$/.test(hex)) throw new Error(`MAC 格式非法: ${mac}`)
+  if (hex === "000000000000") throw new Error("MAC 不能是全零")
+  if (parseInt(hex.slice(0, 2), 16) & 1) throw new Error("MAC 必须是单播地址（首字节最低位为 0）")
+  return hex
+}
+
+/** 配置完整性检查 —— 缺字段时早失败，别等上游回占位响应 */
+function validateConfig(config) {
+  if (!config || typeof config !== "object") throw new Error("qimei 配置不是对象")
+  for (const key of ["app_key", "app_version", "endpoint", "rsa_public_key_pem"]) {
+    if (typeof config[key] !== "string" || config[key].length === 0) {
+      throw new Error(`qimei 配置缺少 ${key}`)
+    }
+  }
+  if (!config.device || typeof config.device !== "object" || Object.keys(config.device).length === 0) {
+    throw new Error("qimei 配置缺少 device 字段表")
+  }
+  return config
+}
+
 /** RFC 4122 风格随机 hex（对应 Python 的 secrets.token_hex(8)） */
 function tokenHex(n) {
   return randomBytes(n).toString("hex")
@@ -66,11 +94,11 @@ function buildDevice(config, mac, guid) {
  * @returns {Promise<{qimei36: string, fields: object}>}
  */
 export async function generateQimei(mac, config, opts = {}) {
+  validateConfig(config)
   // ⚠ 必须按 Python 的 normalize_mac 归一化：去掉冒号、转小写。
   //   直接拿 "02:00:00:8a:3f:19" 去算 guid / 填字段，device 会多 10 字节，
   //   上游据此判为异常设备，只回一个 64 字符的占位 data。
-  const macHex = String(mac).replace(/[:-]/g, "").toLowerCase()
-  if (!/^[0-9a-f]{12}$/.test(macHex)) throw new Error(`MAC 格式非法: ${mac}`)
+  const macHex = normalizeMac(mac)
 
   const guid = createHash("md5")
     .update("qimei-experimental-mac-v1:" + macHex, "ascii")
@@ -143,8 +171,8 @@ export async function generateQimei(mac, config, opts = {}) {
  * uskey + qimei36），没法 await。出票桥不可用时用它现场申请。
  */
 export function generateQimeiSync(mac, config, opts = {}) {
-  const macHex = String(mac).replace(/[:-]/g, "").toLowerCase()
-  if (!/^[0-9a-f]{12}$/.test(macHex)) throw new Error(`MAC 格式非法: ${mac}`)
+  validateConfig(config)
+  const macHex = normalizeMac(mac)
 
   const guid = createHash("md5")
     .update("qimei-experimental-mac-v1:" + macHex, "ascii")
@@ -195,7 +223,7 @@ export function generateQimeiSync(mac, config, opts = {}) {
   for (const [name, value] of Object.entries({ ...(config.headers || {}), "Accept-Encoding": "identity" })) {
     args.push("-H", `${name}: ${value}`)
   }
-  args.push("--data-binary", "@-", config.endpoint)
+  args.push("--data-binary", "@-", "-w", "\n%{http_code}", config.endpoint)
 
   let out
   try {
@@ -206,7 +234,21 @@ export function generateQimeiSync(mac, config, opts = {}) {
       stdio: ["pipe", "pipe", "pipe"],
     })
   } catch (err) {
-    throw new Error(`QIMEI 请求失败: ${err && err.message}`)
+    const msg = err && err.message ? err.message : String(err)
+    if (/timed?\s*out|ETIMEDOUT|max-time|SIGTERM/i.test(msg)) {
+      throw new Error("QIMEI 请求超时")
+    }
+    throw new Error(`QIMEI 请求失败: ${msg.slice(0, 120)}`)
   }
-  return decodeResponse(out.toString("utf8"), { key, iv })
+
+  // curl 默认不因 HTTP 错误码退出，必须自己判 —— 否则 500 的错误页会被当 JSON 解析，
+  // 报出来的是一句 "Unexpected token"，看不出真实原因。
+  const text = out.toString("utf8")
+  const cut = text.lastIndexOf("\n")
+  const httpCode = Number(text.slice(cut + 1).trim())
+  const payload = cut >= 0 ? text.slice(0, cut) : text
+  if (!Number.isInteger(httpCode) || httpCode < 200 || httpCode >= 300) {
+    throw new Error(`QIMEI 上游 HTTP ${httpCode}: ${payload.slice(0, 120)}`)
+  }
+  return decodeResponse(payload, { key, iv })
 }

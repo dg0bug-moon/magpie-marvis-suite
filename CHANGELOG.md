@@ -1,5 +1,51 @@
 # 更新记录
 
+## 0.2.87 — 2026-12-14
+
+### 发布前的异常路径补测，修三个真问题
+
+用 mock 上游把能想到的异常全打了一遍，测出三处：
+
+```
+① HTTP 500 / 429 被当成 JSON 解析
+   curl 默认不因 HTTP 错误码退出，错误页直接喂给 JSON.parse
+   → 报 "Unexpected token 'i'"，看不出是 500
+   修：加 -w "\n%{http_code}"，非 2xx 明确报 "QIMEI 上游 HTTP 500: ..."
+
+② 缺 device 配置竟然生成成功
+   协议不完整却能出票，上游多半回占位值
+   修：validateConfig() 检查 app_key / app_version / endpoint /
+       rsa_public_key_pem / device 五个必需项，缺一个直接抛
+
+③ MAC 全零没拒绝
+   Python 的 normalize_mac 会拒绝（非单播/全零），JS 漏了
+   修：同样检查全零和首字节多播位
+```
+
+### 异常路径全表（修复后）
+
+| 场景 | 行为 |
+|---|---|
+| 上游 500 / 429 | `QIMEI 上游 HTTP 500: internal error` |
+| 空 body | `QIMEI 响应为空` |
+| 非 JSON | `QIMEI 响应不是 JSON: ...` |
+| 缺 data 字段 | `响应 data 必须是 Base64 文本` |
+| data 非 base64 | `密文不是完整的非空 AES 块` |
+| 业务码非 0 | `响应未成功: code=123` |
+| 解密失败 | `响应解密或 padding 无效` |
+| 超时 | `QIMEI 请求超时` |
+| 缺任一配置项 | `qimei 配置缺少 X` |
+| MAC 全零 / 多播 / 非法 | `MAC 不能是全零` / `必须是单播` / `格式非法` |
+
+### 多账号验证
+
+5 个不同 openid 各自派生独立 MAC → **5 个不同 qimei36**，
+同一账号重复 3 次 → 完全一致。设备独立性与确定性都对。
+
+### 回归
+
+真实上游：`aa6e2ecff91f93c820465ef4300010b1ac0e`，同步版 652ms / 异步版 618ms，一致。
+
 ## 0.2.86 — 2026-12-14
 
 ### 修 0.2.85 的致命问题：bun 不支持 chacha20
