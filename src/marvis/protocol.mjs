@@ -39,7 +39,7 @@ export function busInfoOf({ agentTag, conversationId, responseId, scene, model, 
   ].join("&")
 }
 
-export function marvisExt(acct, opts = {}) {
+export async function marvisExt(acct, opts = {}) {
   const nonce = randomUUID()
   const busInfo = busInfoOf({
     agentTag: opts.agentTag,
@@ -52,7 +52,7 @@ export function marvisExt(acct, opts = {}) {
   })
   // 一次拿回 uskey 与**同源**的 qimei36：v4 出票桥按 bus_info 里的 originOpenID
   // 分配设备（有真机值共用，没有则每账号一台随机设备），分开取会拿到不同设备 → 4100404。
-  const pair = pairOf(busInfo, acct.guid ?? "")
+  const pair = await pairOf(busInfo, acct.guid ?? "")
   const qimei = pair.qimei36 || qimei36()
   const uskey = pair.uskey || uskeyOf(BUSINESS_ID, busInfo, acct.guid ?? "")
   return JSON.stringify({
@@ -75,8 +75,8 @@ export function marvisExt(acct, opts = {}) {
  * @param {{ scene?: string, agentTag?: string, conversationId?: string, responseId?: string }} [opts]
  * @returns {Record<string, string>}
  */
-export function llmHeaders(acct, opts = {}) {
-  const ext = marvisExt(acct, opts)
+export async function llmHeaders(acct, opts = {}) {
+  const ext = await marvisExt(acct, opts)
   return {
     Accept: "application/json",
     "Content-Type": "application/json",

@@ -1,5 +1,54 @@
 # 更新记录
 
+## 0.2.88 — 2026-12-14
+
+### 去掉 curl 依赖：整条出票链路改成 fetch
+
+之前 `uskey-service.mjs` 用 `execFileSync("curl", ...)` 发出票请求。这在 Linux 上没事，
+但**发布给别人就会踩**：
+
+```
+Windows   curl.exe 从 Win10 1803 才有；`--data-binary @-` 从 stdin 读二进制
+          在 cmd.exe 下有编码风险
+macOS     自带 /usr/bin/curl，大概率没问题，但没必要赌
+```
+
+这些函数本来就在 async 调用链上（`loader.mjs` 的 `callUpstream` 是 async），
+没有理由同步阻塞事件循环。改动链条：
+
+```
+uskey-service.mjs   fetchUskey / fetchPair / fetchQimei / uskeyServiceHealth  → Promise
+fingerprint.mjs     pairOf → async（并用 generateQimei 异步版）
+protocol.mjs        marvisExt / llmHeaders → async
+hooks/loader.mjs    headers = await llmHeaders(...)
+scripts/probe-*.mjs headers: await llmHeaders(...)
+```
+
+顺带简化：`uskeyOf()` / `qimei36()` 不再自己发请求 —— 网络入口统一收到 `pairOf()`，
+它们只做最后兜底（Beacon SDK 或本地随机）。
+
+### 生效后更快了
+
+```
+出票桥可用    8ms   （curl 版 20ms）
+出票桥不可用  57ms  （curl 版 167ms）
+```
+
+fork 一个 curl 进程本身就比一次 fetch 贵。
+
+### 测试进仓库
+
+`tests/` 下新增三个可复用的脚手架：
+
+```
+mock-upstream.mjs   9 种上游响应模式（500/429/空/非JSON/缺data/坏b64/坏码/垃圾/慢）
+test-errors.mjs     上游 9 种 + 配置 5 种 + 输入 4 种
+fuzz.mjs            畸形 bus_info 12 种 / mintUskey 6 种 / 响应 7 种 + 内存检查
+```
+
+fuzz 结论：1MB bus_info、NUL 字节、路径穿越、中文、重复参数都不会崩、不会卡超过 5 秒；
+200 次签名堆增长 2.7MB（正常 GC）。
+
 ## 0.2.87 — 2026-12-14
 
 ### 发布前的异常路径补测，修三个真问题

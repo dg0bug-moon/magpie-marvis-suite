@@ -6,63 +6,68 @@
 //
 // 本机没有 Windows 的 beacon_napi.node 时，用
 //   POST http://127.0.0.1:4617/uskey {"bus_info": "...", "guid": "..."}
-// 由服务端用 qemu 跑 Android 的 libqimei.so 出票（约 80ms）。
+// 由服务端用纯 Python 算法出票。
+//
+// ⚠ 0.2.88 起全部改成 fetch（原来用 execFileSync 调 curl）：
+//   · Windows 上 curl.exe 不是一个可靠的依赖（Win10 1803 才有），
+//     而且 `--data-binary @-` 从 stdin 读二进制在 cmd.exe 下有编码风险；
+//   · 这些函数本来就在 async 调用链上，没有理由同步阻塞事件循环。
 //
 // 环境变量：
 //   MARVIS_USKEY_URL    默认 http://127.0.0.1:4617/uskey
 //   MARVIS_USKEY_TIMEOUT 默认 8000ms
 
-import { execFileSync } from "node:child_process"
-
 export const DEFAULT_USKEY_URL = "http://127.0.0.1:4617/uskey"
 
+function timeoutMs() {
+  const n = Number(process.env.MARVIS_USKEY_TIMEOUT || 8000)
+  return Number.isFinite(n) && n > 0 ? n : 8000
+}
+
 /**
- * 同步取一张真票。失败返回空串，让调用方决定是否降级。
+ * 取一张真票。失败返回空串，让调用方决定是否降级。
  *
- * @param {string} bus_info 客户端格式的 bus_info（顺序固定）
+ * @param {string} busInfo 客户端格式的 bus_info（顺序固定）
  * @param {string} guid     设备 guid
- * @returns {string}
+ * @returns {Promise<string>}
  */
-export function fetchUskeySync(bus_info, guid = "") {
+export async function fetchUskey(busInfo, guid = "") {
   const url = process.env.MARVIS_USKEY_URL || DEFAULT_USKEY_URL
   if (!url) return ""
-  const timeoutSec = Math.max(1, Math.round(Number(process.env.MARVIS_USKEY_TIMEOUT || 8000) / 1000))
-  const payload = JSON.stringify({ bus_info, guid })
   try {
-    const out = execFileSync(
-      "curl",
-      ["-sS", "--max-time", String(timeoutSec), "-X", "POST",
-       "-H", "Content-Type: application/json",
-       "--data-binary", payload, url],
-      { encoding: "utf8", timeout: timeoutSec * 1000 + 500, stdio: ["ignore", "pipe", "ignore"] },
-    )
-    const body = JSON.parse(out)
-    const ticket = typeof body?.uskey === "string" ? body.uskey : ""
-    return ticket
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bus_info: busInfo, guid }),
+      signal: AbortSignal.timeout(timeoutMs()),
+    })
+    if (!res.ok) return ""
+    const body = await res.json()
+    return typeof body?.uskey === "string" ? body.uskey : ""
   } catch {
     return ""
   }
 }
 
 /** 服务是否活着（诊断用，不参与请求路径） */
-export function uskeyServiceHealth() {
+export async function uskeyServiceHealth() {
   const base = (process.env.MARVIS_USKEY_URL || DEFAULT_USKEY_URL).replace(/\/uskey$/, "/health")
   try {
-    const out = execFileSync("curl", ["-sS", "--max-time", "3", base],
-      { encoding: "utf8", timeout: 4000, stdio: ["ignore", "pipe", "ignore"] })
-    return JSON.parse(out)
+    const res = await fetch(base, { signal: AbortSignal.timeout(3000) })
+    if (!res.ok) return { ok: false }
+    return await res.json()
   } catch {
     return { ok: false }
   }
 }
 
-/** 从出票服务取同一台设备的 qimei36（与 uskey 同源）。失败返回空串。 */
-export function fetchQimeiSync() {
+/** 从出票服务取同一台设备的 qimei36。失败返回空串。 */
+export async function fetchQimei() {
   const base = (process.env.MARVIS_USKEY_URL || DEFAULT_USKEY_URL).replace(/\/uskey$/, "/qimei36")
   try {
-    const out = execFileSync("curl", ["-sS", "--max-time", "3", base],
-      { encoding: "utf8", timeout: 4000, stdio: ["ignore", "pipe", "ignore"] })
-    const body = JSON.parse(out)
+    const res = await fetch(base, { signal: AbortSignal.timeout(timeoutMs()) })
+    if (!res.ok) return ""
+    const body = await res.json()
     return typeof body?.qimei36 === "string" ? body.qimei36 : ""
   } catch {
     return ""
@@ -70,30 +75,23 @@ export function fetchQimeiSync() {
 }
 
 /**
- * 一次拿到 uskey 与**与之同源**的 qimei36。
+ * 一次取回「uskey + 同源 qimei36」。
+ * 出票桥 v4 按 bus_info 里的 originOpenID 分配设备，所以必须一次拿，不能分开取。
  *
- * v4 出票桥会按 bus_info 里的 originOpenID 分配设备：
- * 有真机值时全部账号共用；没有时每账号一台随机设备（持久化）。
- * 因此必须同一次调用里取两样，否则 qimei36 与 uskey 会来自不同设备 → 4100404。
- *
- * @param {string} bus_info 客户端格式的 bus_info（含 originOpenID）
- * @param {string} guid     设备 guid
- * @returns {{ uskey: string, qimei36: string }}
+ * @returns {Promise<{uskey: string, qimei36: string}>}
  */
-export function fetchPairSync(bus_info, guid = "") {
+export async function fetchPair(busInfo, guid = "") {
   const url = process.env.MARVIS_USKEY_URL || DEFAULT_USKEY_URL
   if (!url) return { uskey: "", qimei36: "" }
-  const timeoutSec = Math.max(1, Math.round(Number(process.env.MARVIS_USKEY_TIMEOUT || 8000) / 1000))
-  const payload = JSON.stringify({ bus_info, guid })
   try {
-    const out = execFileSync(
-      "curl",
-      ["-sS", "--max-time", String(timeoutSec), "-X", "POST",
-       "-H", "Content-Type: application/json",
-       "--data-binary", payload, url],
-      { encoding: "utf8", timeout: timeoutSec * 1000 + 500, stdio: ["ignore", "pipe", "ignore"] },
-    )
-    const body = JSON.parse(out)
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ bus_info: busInfo, guid }),
+      signal: AbortSignal.timeout(timeoutMs()),
+    })
+    if (!res.ok) return { uskey: "", qimei36: "" }
+    const body = await res.json()
     return {
       uskey: typeof body?.uskey === "string" ? body.uskey : "",
       qimei36: typeof body?.qimei36 === "string" ? body.qimei36 : "",

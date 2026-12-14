@@ -14,9 +14,9 @@
 //   这个字段上游要求与设备一致，不适合用占位值冒充。
 
 import { randomBytes } from "node:crypto"
-import { fetchUskeySync, fetchQimeiSync, fetchPairSync } from "./uskey-service.mjs"
+import { fetchPair } from "./uskey-service.mjs"
 import { mintUskey } from "./local-uskey.mjs"
-import { generateQimeiSync } from "./qimei-client.mjs"
+import { generateQimei } from "./qimei-client.mjs"
 import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { createRequire } from "node:module"
@@ -71,11 +71,8 @@ function tryBeacon() {
  * @returns {string}
  */
 export function uskeyOf(businessId = "marvis_client", busInfo = "", guid = "") {
-  // ① 有 bus_info 时优先问本机出票服务（这是唯一能过上游校验的路）
-  if (busInfo) {
-    const ticket = fetchUskeySync(busInfo, guid)
-    if (ticket) return ticket
-  }
+  // ⚠ 这里不再发网络请求：真正的出票（出票桥 / 本地 qimei 生成）全部收敛到
+  //   pairOf()。本函数只在 pairOf 拿不到票时做最后兜底 —— 再用 SDK，或本地随机。
   const b = tryBeacon()
   if (b) {
     try {
@@ -110,12 +107,10 @@ export function syntheticUskey() {
  * @returns {string} 真值或空串
  */
 export function qimei36() {
+  // 只在 pairOf 已经失败时才被调用，此时没有网络兜底可走 —— 有 SDK 用 SDK，
+  // 没有就返回空串，由调用方决定不发该字段。
   const b = tryBeacon()
-  if (!b) {
-    // 本机没有 Beacon SDK 时，问出票服务要同一个设备的 qimei36：
-    // 上游要求 uskey 与 qimei36 必须来自同一台设备，两边同源才不会 4100404。
-    return fetchQimeiSync()
-  }
+  if (!b) return ""
   try {
     return String(b.getQimei() ?? "")
   } catch {
@@ -146,7 +141,7 @@ export function fingerprintHint() {
  * @param {string} guid    设备 guid
  * @returns {{ uskey: string, qimei36: string }}
  */
-export function pairOf(busInfo, guid = "") {
+export async function pairOf(busInfo, guid = "") {
   const openid = openidOfBusInfo(busInfo)
   // ① 本地签：qimei36 每账号固定，缓存过就直接算，省掉一次 HTTP 往返
   if (busInfo && openid) {
@@ -163,7 +158,7 @@ export function pairOf(busInfo, guid = "") {
   }
   // ② 问本机出票桥，顺带把 qimei36 记下来
   if (busInfo) {
-    const p = fetchPairSync(busInfo, guid)
+    const p = await fetchPair(busInfo, guid)
     if (p.uskey) {
       if (openid && p.qimei36) qimeiCache.set(openid, p.qimei36)
       return p
@@ -176,7 +171,7 @@ export function pairOf(busInfo, guid = "") {
     const cfg = qimeiConfig()
     if (cfg) {
       try {
-        const { qimei36 } = generateQimeiSync(macForOpenid(openid), cfg)
+        const { qimei36 } = await generateQimei(macForOpenid(openid), cfg)
         const uskey = mintUskey(qimei36, busInfo)
         if (uskey) {
           qimeiCache.set(openid, qimei36)

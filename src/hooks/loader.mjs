@@ -384,7 +384,7 @@ export function loaderHook(input, options = {}) {
             // ⚠ 用**最终要发的 body**（payload）而不是原始 init.body：
             //   重试时 payload 里的 model 才是真正发出去的那个，归一也在这里一次做完。
             const requestMeta = requestIdentity(payload)
-            headers = llmHeaders(creds, requestMeta)
+            headers = await llmHeaders(creds, requestMeta)
           } catch (err) {
             throw new HeaderUnavailable(err?.message ?? String(err))
           }
