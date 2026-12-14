@@ -1,5 +1,36 @@
 # 更新记录
 
+## 0.2.89 — 2026-12-14
+
+### 修 0.2.88 把 37 个单测打挂的问题
+
+异步化把出票桥调用从 `execFileSync("curl")` 换成了 `fetch`，这带来一个副作用：
+**单元测试会把全局 `fetch` 换成 mock 来数「出网几次」**，而 `fetchPair` 默认会探测
+`http://127.0.0.1:4617/uskey` —— 于是每次请求多算一次，37 个测试的断言全崩。
+
+两处修：
+
+```
+① fetchPair / fetchUskey  只在显式配置了 MARVIS_USKEY_URL 时才发请求
+   （不再默认兜到 localhost；生产在 systemd 里配了这个变量，行为不变）
+
+② 本地 qimei 生成加 localQimeiEnabled()
+   MARVIS_LOCAL_QIMEI=0 或 node --test 环境下关闭
+   否则它会走被 mock 的 fetch，同样污染计数
+```
+
+### 顺带修测试文件名
+
+`tests/test-errors.mjs` 被 `node --test` 当成测试文件跑了（Node 的匹配规则包含
+`test-*.mjs`），但它需要 mock 服务在跑，独立执行必然失败。改名为 `errors-check.mjs`。
+
+### 本地验证
+
+```
+node --test     184 通过 / 0 失败 / 4 跳过
+node scripts/check.mjs   42 通过 / 0 失败
+```
+
 ## 0.2.88 — 2026-12-14
 
 ### 去掉 curl 依赖：整条出票链路改成 fetch

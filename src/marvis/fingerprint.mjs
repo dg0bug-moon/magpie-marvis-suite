@@ -167,7 +167,10 @@ export async function pairOf(busInfo, guid = "") {
 
   // ③ 出票桥不可用（没部署 / 没启动 / 超时）→ 本地向上游申请，完全自包含。
   //    同一个 openid 派生出固定 MAC，所以设备指纹跨请求稳定。
-  if (busInfo && openid) {
+  //
+  //    ⚠ 测试环境必须关掉：单元测试会把全局 fetch 换成 mock 来数调用次数，
+  //      这条路径一旦跑起来就会污染那些计数（曾经让 37 个测试失败）。
+  if (busInfo && openid && localQimeiEnabled()) {
     const cfg = qimeiConfig()
     if (cfg) {
       try {
@@ -197,6 +200,18 @@ export async function pairOf(busInfo, guid = "") {
 const qimeiCache = new Map()
 
 let localQimeiFailLogged = false
+
+/**
+ * 本地 qimei 生成是否启用。
+ *
+ * `MARVIS_LOCAL_QIMEI=0` 显式关闭；在 `node --test` 里默认关闭，
+ * 免得本地生成走 mock 掉的 fetch，把测试里「出网几次」的计数打乱。
+ */
+function localQimeiEnabled() {
+  if (process.env.MARVIS_LOCAL_QIMEI === "0") return false
+  if (process.env.NODE_TEST_CONTEXT) return false
+  return true
+}
 
 /** 本地的 qimei 申请配置（与插件一起分发，不含任何凭据） */
 let _qimeiConfig
