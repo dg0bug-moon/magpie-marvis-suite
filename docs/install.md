@@ -25,8 +25,8 @@ qimei36         内建，按账号自动派生（0.2.85 起）
 
 ```bash
 # ① 下载 Release 里的 zip，解开指向目录（不需要 git、不需要 npm 账号）
-unzip magpie-marvis-2api-0.2.96.zip -d ~/magpie-marvis-2api-0.2.96
-magpie plugin add ~/magpie-marvis-2api-0.2.96
+unzip magpie-marvis-2api-0.2.97.zip -d ~/magpie-marvis-2api-0.2.97
+magpie plugin add ~/magpie-marvis-2api-0.2.97
 
 # ② 直接从 GitHub
 magpie plugin add github:try2223/magpie-marvis-2api

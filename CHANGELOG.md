@@ -1,5 +1,31 @@
 # 更新记录
 
+## 0.2.97 — 2026-12-14
+
+### THIRD-PARTY.md 补上 JS 移植版的署名
+
+0.2.85 把出票算法从 Python 移植成 JS 之后，`THIRD-PARTY.md` 里只列了
+`examples/` 下的 Python 文件，**没有列 `src/marvis/` 下的 JS 版本**。
+
+这些 JS 文件是从 MiraiHub 的代码逐函数移植的，属于衍生作品，MIT 要求署名。
+
+补了一张表：
+
+```
+src/marvis/local-uskey.mjs     ← uskey_local.py
+src/marvis/qimei-wire.mjs      ← qimei_wire.py
+src/marvis/qimei-sign.mjs      ← qimei_request.py
+src/marvis/qimei-packet.mjs    ← qimei_packet.py
+src/marvis/qimei-protocol.mjs  ← qimei_protocol.py
+src/marvis/qimei-client.mjs    ← qimei_generate.py
+src/marvis/qimei-default.json  ← qimei_default.json
+```
+
+每行都标了验证方式（逐字节对拍 / 固定向量 / 端到端同值）。
+
+另外注明签名用到的 ChaCha20 是自实现 —— Node 的 `crypto` 没有原始 ChaCha20，
+bun 基于 BoringSSL 也不支持，已用固定向量验证与 Python 输出一致。
+
 ## 0.2.96 — 2026-12-14
 
 ### 修风控提示里的错误说法
