@@ -25,8 +25,8 @@ qimei36         内建，按账号自动派生（0.2.85 起）
 
 ```bash
 # ① 下载 Release 里的 zip，解开指向目录（不需要 git、不需要 npm 账号）
-unzip magpie-marvis-2api-0.2.94.zip -d ~/magpie-marvis-2api-0.2.94
-magpie plugin add ~/magpie-marvis-2api-0.2.94
+unzip magpie-marvis-2api-0.2.95.zip -d ~/magpie-marvis-2api-0.2.95
+magpie plugin add ~/magpie-marvis-2api-0.2.95
 
 # ② 直接从 GitHub
 magpie plugin add github:try2223/magpie-marvis-2api
@@ -43,36 +43,35 @@ magpie plugin list
 
 ---
 
-## 2. 配出票（二选一）
+## 2. 出票（不需要配置）
 
-### 方式 A：Windows 这台机器直接出票
+**插件内建了纯 JS 实现，装完直接用。** 不需要 python、不需要 curl、不需要 dll、
+不需要任何环境变量。
 
-把 Marvis 客户端里的 4 个文件复制到**插件目录**下的 `native/`：
+第一次对话会慢一点（约 600ms，在向上游申请设备指纹），之后每次 0.7ms，
+magpie 重启后读回磁盘缓存 3ms。
 
-```
-%ProgramFiles%\Tencent\Marvis\Application\<版本>\win32-native\
-  beacon_napi.node
-  beacon_wrapper.dll
-  beacon_sdk.dll
-  qimei.dll
-```
+### 可选：让 Windows 客户端替你出票
+
+如果这台机器装了 Marvis 客户端，可以把它的 4 个文件放进插件目录的 `native/`，
+插件会优先用它们（比内置实现更快，且用的是真实设备）：
 
 ```powershell
 mkdir <插件目录>\native
 copy "C:\Program Files\Tencent\Marvis\Application\<版本>\win32-native\*" <插件目录>\native\
 ```
 
-拷完就结束，**不用配任何环境变量**，插件自己调 SDK 出票。
+需要的 4 个文件：`beacon_napi.node`、`beacon_wrapper.dll`、`beacon_sdk.dll`、`qimei.dll`。
 
-### 方式 B：跑一个出票服务（Linux / 容器 / NAS）
+**不拷也没关系**，内置实现一样能跑。
 
-magpie 和客户端不在同一台机器时走这条。接口只有两个端点，说明见
-[uskey-service.md](./uskey-service.md)，仓库自带参考实现
+### 可选：自建出票桥
+
+如果你有多台机器共用一个账号池，可以起一个出票服务统一分配设备。
+接口和实现见 [uskey-service.md](./uskey-service.md)，参考实现在
 `examples/uskey-service/`。
 
 ```bash
-export MARVIS_QIMEI36=<36 位，见第 3 节>
-export MARVIS_MINT_CMD="<你的出票命令>"
 python3 examples/uskey-service/uskey_service.py     # 只听 127.0.0.1:4617
 ```
 
@@ -85,26 +84,30 @@ systemctl edit magpie
 systemctl daemon-reload && systemctl restart magpie
 ```
 
-自检：
-
-```bash
-curl -s http://127.0.0.1:4617/health      # {"ok":true,"qimei36":true}
-curl -s http://127.0.0.1:4617/qimei36     # {"ok":true,"qimei36":"ae4d…"}
-```
+**只有显式配置了这个变量插件才会问它**，没配就走内置实现。
 
 ---
 
-## 3. 取 qimei36（只能从真机，取一次）
+## 3. 设备指纹（自动派生）
 
-设备级常量，不是账号级。在一台装过 Marvis 客户端并登录过的机器上找：
+**不需要你准备。** 每个账号的设备标识由它的 `originOpenID` 确定性派生：
+同一账号永远同一台虚拟设备，重启、换机器、删缓存都不会变。
 
+多个账号之间互相独立，不会因为共用设备被上游判定为批量操作。
+
+### 可选：绑定真机指纹
+
+如果你有一份真实 Marvis 客户端的 `qimei36`（36 位十六进制），想让某个号用它：
+
+```bash
+# 写进出票桥的配置（只影响配了出票桥的部署）
+export MARVIS_QIMEI36=<36 位>
 ```
-Windows   %APPDATA%\Tencent\Marvis\electron_data\IndexedDB\...\*.log
-Android   应用私有目录的 IndexedDB
-模式      .qimei36"$<36 位十六进制>
-```
 
-> **红线**：一个 qimei36 只给一台机器用。两台同时用会互相踩 ——
+规则是**只绑一个号**（首个来请求的账号），其余账号仍走派生设备。
+删掉那个号后真机值闲置，该号加回来会自动恢复。
+
+> **红线**：同一台真机设备不要同时挂太多号 ——
 > 表现是「刚还能用，突然所有请求 403 4100404」。
 
 ---

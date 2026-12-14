@@ -14,14 +14,33 @@ OpenCode —— 不用 API key，用你的 **QQ 或微信** 登录。
 
 
 
+## 文档地图
+
+**给使用者**
+
+- [DEPLOY-WITH-AI.md](./DEPLOY-WITH-AI.md) — 把 zip 丢给 AI 就能装好（推荐）
+- [docs/install.md](./docs/install.md) — 手动安装的完整步骤
+- [CHANGELOG.md](./CHANGELOG.md) — 每个版本改了什么
+
+**给二次开发 / 维护者**
+
+- [AGENTS.md](./AGENTS.md) — 从哪份文档开始读（按你当前在做什么分岔）
+- [HOOKS.md](./HOOKS.md) — magpie 插件的钩子契约（改代码前必读）
+- [GUIDE.md](./GUIDE.md) — 从零写一个 magpie 插件的顺序
+- [CHECKLIST.md](./CHECKLIST.md) — 交付前 / 发版前两张表
+- [docs/uskey-service.md](./docs/uskey-service.md) — 出票桥（可选，多机共用一个账号池时才需要）
+- [THIRD-PARTY.md](./THIRD-PARTY.md) — 第三方代码声明
+
+**只是想用的话，读完 DEPLOY-WITH-AI.md 就够了**，其它是给改代码的人看的。
+
 ## 快速开始
 
 前提：**magpie 已经装好**。四步，完整版见 [docs/install.md](./docs/install.md)。
 
 ```bash
 # ① 装插件（zip 解开的目录最稳；npm 未发布时用 github:）
-unzip magpie-marvis-2api-0.2.94.zip -d ~/magpie-marvis-2api-0.2.94
-magpie plugin add ~/magpie-marvis-2api-0.2.94
+unzip magpie-marvis-2api-0.2.95.zip -d ~/magpie-marvis-2api-0.2.95
+magpie plugin add ~/magpie-marvis-2api-0.2.95
 
 # ② 出票：**不需要任何配置**
 #    插件内建纯 JS 实现，装完就能用。
@@ -103,7 +122,7 @@ Marvis 免费账号 **一个号每天 1000 万计费 token**（`total_tokens`）
 ```bash
 magpie plugin add magpie-marvis-2api                       # npm（若已发布）
 magpie plugin add github:try2223/magpie-marvis-2api        # 直接从 GitHub
-magpie plugin add ./magpie-marvis-2api-0.2.94            # 下载 Release 里的 zip 解开后指向这个目录
+magpie plugin add ./magpie-marvis-2api-0.2.95            # 下载 Release 里的 zip 解开后指向这个目录
 ```
 
 装完登录。命令行：
@@ -120,7 +139,7 @@ magpie plugin login marvis
   Docker/WSL）时用这条——授权页在你自己的浏览器里打开，登录完把地址栏那条
   `…marvis_oauth?login_type=…&code=…&state=…` 整条粘贴回 magpie 的输入框即可
 
-## 设备指纹（必须现签，随机值一律 403）
+## 设备指纹（上游要求每次现签，插件自动完成）
 
 请求头 `Ual-Access-MarvisExt` 里要带 **uskey**（设备指纹）和 **qimei36** 两个值。
 

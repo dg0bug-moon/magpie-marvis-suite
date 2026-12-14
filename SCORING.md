@@ -85,7 +85,7 @@ node scripts/score.mjs ../my-plugin
 
 | # | 判据 | 分值 |
 |---|---|---|
-| D1 | `README.md` 按 [README-TEMPLATE.md](./README-TEMPLATE.md) 的九段结构（开头给数字、功能一条一条、安装放最后、参考源段必填） | 6 |
+| D1 | `README.md` 按 README 的九段结构 的九段结构（开头给数字、功能一条一条、安装放最后、参考源段必填） | 6 |
 | D2 | `CHANGELOG.md` 顶部一节有实质内容（≥240 字符；「有没有当前版本」已由 `check.mjs` 查，这里不重复扣分） | 4 |
 | D3 | `registry-entry.json` 的 `package` 与 npm 包名一致（显示名 ≠ npm 包名），`summary` 中英双语 | 3 |
 | D4 | `README` 里写清「签入什么服务、怎么签、登录态存在哪、有哪些模型」 | 2 |

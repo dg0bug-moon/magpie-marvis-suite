@@ -52,9 +52,9 @@
       判据：每个钩子的返回值形状与 HOOKS 第 21 章一致
       出处：HOOKS 全章
 
-□ 11. README 按 README-TEMPLATE.md 的九段结构写
+□ 11. README 按 README 的九段结构 的九段结构写
       判据：开头有数字、功能一条一条、安装放最后、技术细节进了 docs/internals.md
-      出处：README-TEMPLATE.md
+      出处：README 的九段结构
 
 □ 12. 有破坏性变更的话，CHANGELOG 里标了 ⚠ **破坏性**，README 里也提了
       判据：用户能从 CHANGELOG 一眼看出需要手动迁移什么

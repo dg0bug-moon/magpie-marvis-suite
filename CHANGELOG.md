@@ -1,5 +1,70 @@
 # 更新记录
 
+## 0.2.95 — 2026-12-14
+
+### 全量文档审计：删模板残留、修过时说明、加文档地图
+
+逐个读了 19 份文档，处理如下。
+
+**删除（跟本项目无关的模板残留）**
+
+```
+MAINTENANCE.md        内容是脚手架自己的台账：仓库名 magpie-plugin-scaffold、
+                      版本 0.3.6、负责人「待派」、状态停在 2026-10-31
+README-TEMPLATE.md    README 模板，我们已有正式 README
+scripts/create.mjs    从模板生成新插件的脚本，成品项目用不到，且引用了已删的模板
+scripts/check-maintenance.mjs  检查 MAINTENANCE.md 是否更新，目标文件已删
+```
+
+同步清了 5 处指向这些文件的交叉引用（AGENTS / SCORING / CHECKLIST / HOOKS / OFFICIAL-SOURCES）。
+
+**改（内容过时）**
+
+`docs/uskey-service.md` —— 开头还是「插件只负责要票，真正的 uskey 由本机一个出票服务算」。
+改成「出票桥（可选，不是必需的）」，并说明它的真实价值是跨进程持久化，
+单机部署根本不需要它。
+
+`docs/install.md` —— 第 2 节整段重写：
+
+```
+之前  ## 2. 配出票（二选一）
+      方式 A：Windows 拷 4 个 dll
+      方式 B：跑 Python 出票服务
+      ## 3. 取 qimei36（只能从真机，取一次）
+
+现在  ## 2. 出票（不需要配置）
+      ## 3. 设备指纹（自动派生）
+      两个旧方案降级成「可选」
+```
+
+`README.md` —— 第 142 行标题从「设备指纹（必须现签，随机值一律 403）」
+改成「设备指纹（上游要求每次现签，插件自动完成）」，避免让人以为要自己配。
+
+**加**
+
+`README.md` 开头新增「文档地图」，把 19 份文档分成两栏：
+
+```
+给使用者    DEPLOY-WITH-AI / install / CHANGELOG
+给开发维护   AGENTS / HOOKS / GUIDE / CHECKLIST / uskey-service / THIRD-PARTY
+```
+
+并写明「只是想用的话，读完 DEPLOY-WITH-AI.md 就够了」。
+
+### 保留但不动
+
+`AGENTS.md` / `GUIDE.md` / `HOOKS.md` / `CHECKLIST.md` / `SCORING.md` /
+`UPDATING.md` / `OFFICIAL-SOURCES.md` / `CONTRIBUTING.md` / `MULTI-PROVIDER.md` /
+`examples/split/README.md` —— 这些是 magpie 插件开发方法论，对二次开发有用，
+只是对普通用户没用，所以用文档地图隔开。
+
+### 验证
+
+```
+node --test            194 通过 / 0 失败
+node scripts/check.mjs  42 通过 / 0 失败
+```
+
 ## 0.2.94 — 2026-12-14
 
 ### 新增 DEPLOY-WITH-AI.md：把 zip 丢给 AI 就能部署

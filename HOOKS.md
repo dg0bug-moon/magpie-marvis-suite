@@ -967,7 +967,7 @@ git 源**总是**填 `Commit`（已装）和 `Head`（远端最新），npm 源�
 
 > 官方原文是「which models it has」，但**别写成「支持 N 个模型」** —— 平台目录 ≠ 计费清单，
 > 那个数还要跟着上下架维护。写法见
-> [README-TEMPLATE](./README-TEMPLATE.md) 的「模型」段：发行商开头，表格留最新 / 热门，
+> README 的九段结构 的「模型」段：发行商开头，表格留最新 / 热门，
 > 全量由 `magpie plugin list` 出。
 
 ### 卡片上其它元素（全部自动）

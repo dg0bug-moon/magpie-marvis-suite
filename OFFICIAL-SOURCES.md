@@ -82,7 +82,7 @@
 | # | 官方锚点 | 官方讲什么 | 本仓库对应 | 增量 |
 |---|---|---|---|---|
 | 16 | [`#test` 测试](https://usemagpie.ai/docs/zh/plugins#test) | 沙箱 HOME 的一套命令：`m plugin add` / `plugin` / `login` / `provider test` / `quota` / `logout`；`bun test`；`_internal`；`bun scripts/check.mjs`；`scripts/try.sh` | [CHECKLIST A](./CHECKLIST.md)、[tests/semantics.test.mjs](./tests/semantics.test.mjs) | **补充**：check.mjs 里「发布合规」那一层（许可逐字 MIT、registry-entry 一致、icon 大小、无真 JWT、无硬编码本机路径）—— 官方和社区脚本都不查 |
-| 17 | [`#publish` 发布与上架](https://usemagpie.ai/docs/zh/plugins#publish) | npm 包名 / keywords / README / `registry.json` 推荐位 / `MAGPIE_PLUGIN_MARKET` / GitHub topic `magpie-plugin` / 社区仓库命名 | [UPDATING](./UPDATING.md)、[README-TEMPLATE](./README-TEMPLATE.md) | **补充**：只能推功能分支，PR 全绿合并后才发布；同版本重打包会命中 bun 缓存 |
+| 17 | [`#publish` 发布与上架](https://usemagpie.ai/docs/zh/plugins#publish) | npm 包名 / keywords / README / `registry.json` 推荐位 / `MAGPIE_PLUGIN_MARKET` / GitHub topic `magpie-plugin` / 社区仓库命名 | [UPDATING](./UPDATING.md)、README 的九段结构 | **补充**：只能推功能分支，PR 全绿合并后才发布；同版本重打包会命中 bun 缓存 |
 
 ### 8. 官方文档的其余锚点（本仓库不涉及，但要知道它们存在）
 
