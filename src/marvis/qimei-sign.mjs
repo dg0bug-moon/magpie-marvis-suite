@@ -2,7 +2,90 @@
 //
 // 算法来自 MiraiHub（MIT, Copyright (c) 2026 HanHan666666）。
 
-import { createCipheriv, createHash } from "node:crypto"
+import { createHash } from "node:crypto"
+
+/**
+ * 原始 ChaCha20（32 字节 key / 16 字节 nonce = counter8 + nonce8）。
+ *
+ * ⚠ 不能直接用 node:crypto 的 "chacha20"：magpie 的插件宿主跑在 **bun** 上，
+ *   而 bun 的 crypto 基于 BoringSSL，没有这个算法 —— 调用会抛 `Unknown cipher`，
+ *   异常被上层 catch 吞掉后表现为「出票一直失败」，很难看出来源。
+ *   自己实现一份，node 和 bun 行为一致。
+ */
+const SIGMA = [0x61707865, 0x3320646e, 0x79622d32, 0x6b206574] // "expand 32-byte k"
+
+function rotl32(x, n) {
+  return ((x << n) | (x >>> (32 - n))) >>> 0
+}
+
+function quarterRound(x, a, b, c, d) {
+  x[a] = (x[a] + x[b]) >>> 0
+  x[d] = rotl32(x[d] ^ x[a], 16)
+  x[c] = (x[c] + x[d]) >>> 0
+  x[b] = rotl32(x[b] ^ x[c], 12)
+  x[a] = (x[a] + x[b]) >>> 0
+  x[d] = rotl32(x[d] ^ x[a], 8)
+  x[c] = (x[c] + x[d]) >>> 0
+  x[b] = rotl32(x[b] ^ x[c], 7)
+}
+
+/** 生成一个 64 字节 keystream block */
+function chachaBlock(key, counterLo, counterHi, nonceLo, nonceHi) {
+  const state = new Uint32Array(16)
+  state[0] = SIGMA[0]
+  state[1] = SIGMA[1]
+  state[2] = SIGMA[2]
+  state[3] = SIGMA[3]
+  for (let i = 0; i < 8; i += 1) state[4 + i] = key.readUInt32LE(i * 4)
+  state[12] = counterLo >>> 0
+  state[13] = counterHi >>> 0
+  state[14] = nonceLo >>> 0
+  state[15] = nonceHi >>> 0
+
+  const x = new Uint32Array(state)
+  for (let i = 0; i < 10; i += 1) {
+    quarterRound(x, 0, 4, 8, 12)
+    quarterRound(x, 1, 5, 9, 13)
+    quarterRound(x, 2, 6, 10, 14)
+    quarterRound(x, 3, 7, 11, 15)
+    quarterRound(x, 0, 5, 10, 15)
+    quarterRound(x, 1, 6, 11, 12)
+    quarterRound(x, 2, 7, 8, 13)
+    quarterRound(x, 3, 4, 9, 14)
+  }
+
+  const out = Buffer.alloc(64)
+  for (let i = 0; i < 16; i += 1) {
+    out.writeUInt32LE((x[i] + state[i]) >>> 0, i * 4)
+  }
+  return out
+}
+
+/** ChaCha20 加密（对称，加解密同一函数） */
+export function chacha20(key, nonce16, data) {
+  if (key.length !== 32) throw new Error("chacha20 key 需要 32 字节")
+  if (nonce16.length !== 16) throw new Error("chacha20 nonce 需要 16 字节")
+  const counterLo = nonce16.readUInt32LE(0)
+  const counterHi = nonce16.readUInt32LE(4)
+  const nonceLo = nonce16.readUInt32LE(8)
+  const nonceHi = nonce16.readUInt32LE(12)
+
+  const out = Buffer.alloc(data.length)
+  let offset = 0
+  let lo = counterLo
+  let hi = counterHi
+  while (offset < data.length) {
+    const block = chachaBlock(key, lo, hi, nonceLo, nonceHi)
+    const take = Math.min(64, data.length - offset)
+    for (let i = 0; i < take; i += 1) {
+      out[offset + i] = data[offset + i] ^ block[i]
+    }
+    offset += take
+    lo = (lo + 1) >>> 0
+    if (lo === 0) hi = (hi + 1) >>> 0
+  }
+  return out
+}
 
 const DEFAULT_PREFIX = Buffer.from("B435B4069B69AD11ED309651F7DBFA2D", "hex")
 const CHACHA_NONCE = Buffer.concat([Buffer.alloc(8), Buffer.from("a3a244ef7fe5a465", "hex")])
@@ -41,8 +124,7 @@ export function computeSignature(material, ticks100ns, config) {
   const fractionUs = Number((ticks % 10000000n) / 10n)
 
   const chachaKey = Buffer.concat([le32(fractionUs), Buffer.alloc(28)])
-  const chacha = createCipheriv("chacha20", chachaKey, CHACHA_NONCE)
-  const transformed = Buffer.concat([chacha.update(first), chacha.final()])
+  const transformed = chacha20(chachaKey, CHACHA_NONCE, first)
 
   const dynamicKey = Buffer.from([
     0x28, transformed[5], 0x47, 0x2b, first[4], 0x2c, 0x4c, 0x4b,

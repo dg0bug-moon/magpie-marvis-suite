@@ -182,8 +182,16 @@ export function pairOf(busInfo, guid = "") {
           qimeiCache.set(openid, qimei36)
           return { uskey, qimei36 }
         }
-      } catch {
-        /* 申请失败就返回空，由调用方按没票处理 */
+      } catch (err) {
+        // 只报一次：静默吞掉会让「算法不可用」这种问题完全看不出来
+        // （bun 不支持 chacha20 时就是这样，表现为请求 30 秒后 503）
+        if (!localQimeiFailLogged) {
+          localQimeiFailLogged = true
+          try {
+            console.error("[qimei] 本地生成失败（后续不再重复）: " +
+              (err && err.message ? err.message : String(err)))
+          } catch { /* 没有 console 就放弃 */ }
+        }
       }
     }
   }
@@ -192,6 +200,8 @@ export function pairOf(busInfo, guid = "") {
 
 /** qimei36 按 openid 缓存 —— 同一个账号的设备指纹不会变 */
 const qimeiCache = new Map()
+
+let localQimeiFailLogged = false
 
 /** 本地的 qimei 申请配置（与插件一起分发，不含任何凭据） */
 let _qimeiConfig
