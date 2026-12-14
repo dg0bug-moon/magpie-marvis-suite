@@ -1,5 +1,54 @@
 # 更新记录
 
+## 0.2.93 — 2026-12-14
+
+### 发布前审计：修 README 的过时说明 + 补出票单元测试
+
+**① README 还在说「必须起 Python 出票服务」**
+
+0.2.85 之后出票已经是纯 JS 内建了，但 README 的安装步骤还写着：
+
+```
+# ② 出票：Windows 把客户端 4 个文件放进 native/；
+#    Linux 起一个出票服务，再设 MARVIS_USKEY_URL=...
+```
+
+照这个装的人会以为必须部署 Python 服务。已改成：
+
+```
+# ② 出票：不需要任何配置
+#    插件内建纯 JS 实现，装完就能用
+```
+
+出票章节整段重写：先讲内建实现，`native/` 和出票桥降级成「可选加速层」。
+
+**② 出票算法没有单元测试**
+
+之前只做过一次性的逐字节对拍脚本（`examples/` 下那几个），**没固化成测试**。
+以后改 wire / sign / packet 时没有任何回归保护。
+
+新增 `tests/qimei-vectors.test.mjs`，10 个用例：
+
+```
+encodeHeader       字段结构、202 字节
+encodeDevicePayload 跳过空值、按 NUL 截断
+encodeInnerFrame   03 前缀 + version 大端 + 密文 16 对齐
+computeSignature   68 字符，与 Python 输出的固定值比对
+                   空材料 / enabled=false 两个分支
+chacha20           与 Node 原生实现输出一致、加解密对称
+serializeMap       键序、转义 " / \、空 map
+```
+
+签名那条用了 Python 侧生成的固定期望值
+（`4c43851013c60000000015d65e413b66d8377ecd2906e19ce2f10000000000000000`），
+所以这是一条真正的跨语言回归锚点。
+
+### 本地验证
+
+```
+node --test   194 通过 / 0 失败 / 4 跳过（新增 10 条）
+```
+
 ## 0.2.92 — 2026-12-14
 
 ### qimei36 缓存落盘，重启后不用重新申请

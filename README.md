@@ -20,12 +20,12 @@ OpenCode —— 不用 API key，用你的 **QQ 或微信** 登录。
 
 ```bash
 # ① 装插件（zip 解开的目录最稳；npm 未发布时用 github:）
-unzip magpie-marvis-2api-0.2.92.zip -d ~/magpie-marvis-2api-0.2.92
-magpie plugin add ~/magpie-marvis-2api-0.2.92
+unzip magpie-marvis-2api-0.2.93.zip -d ~/magpie-marvis-2api-0.2.93
+magpie plugin add ~/magpie-marvis-2api-0.2.93
 
-# ② 出票：Windows 把客户端 4 个文件放进 <插件目录>/native/；
-#    Linux 起一个出票服务（examples/uskey-service/），再设
-#    MARVIS_USKEY_URL=http://127.0.0.1:4617/uskey
+# ② 出票：**不需要任何配置**
+#    插件内建纯 JS 实现，装完就能用。
+#    第一次请求会向上游申请 qimei36（约 600ms），之后 1ms，并落盘缓存。
 
 # ③ 登录（服务器用「粘贴回调地址」那条）
 magpie plugin login marvis
@@ -103,7 +103,7 @@ Marvis 免费账号 **一个号每天 1000 万计费 token**（`total_tokens`）
 ```bash
 magpie plugin add magpie-marvis-2api                       # npm（若已发布）
 magpie plugin add github:try2223/magpie-marvis-2api        # 直接从 GitHub
-magpie plugin add ./magpie-marvis-2api-0.2.92            # 下载 Release 里的 zip 解开后指向这个目录
+magpie plugin add ./magpie-marvis-2api-0.2.93            # 下载 Release 里的 zip 解开后指向这个目录
 ```
 
 装完登录。命令行：
@@ -129,30 +129,32 @@ magpie plugin login marvis
 `marvisScene` / `model` / `nonce` / `originOpenID`）。随机字节、或与请求对不上的值，
 一律返回 `403 {"code":4100404}`。
 
-所以插件不再自己造，而是问一个本机出票服务要真票：
+所以插件**自己算**：内建一份纯 JS 实现，`uskey` 和 `qimei36` 都在这台机器上现算，
+不依赖任何外部服务、不需要 Python、不需要 curl、也不需要客户端的 DLL。
 
-```bash
-# 默认地址，可用 MARVIS_USKEY_URL 覆盖
-export MARVIS_USKEY_URL=http://127.0.0.1:4617/uskey
+```
+第一次请求   向上游申请 qimei36（约 600ms）→ 落盘缓存
+之后每次     本地签 uskey（0.7ms）
+magpie 重启  读回缓存（3ms）
 ```
 
-出票服务只需要两个只读端点：
+设备身份按 `originOpenID` 隔离：每个账号一台独立虚拟设备，MAC 由 openid 的
+sha256 派生（确定性），所以重启、换机、删缓存都不会换设备。
+
+**可选的加速层**（只有我们自己服务器上这么跑）：如果本机起了出票桥，
+配 `MARVIS_USKEY_URL` 后插件会优先问它，冷启动更快一点。没有也不影响功能。
 
 ```
 POST /uskey   {"bus_info": "…", "guid": "…"}  →  {"uskey": "…", "qimei36": "…"}
-GET  /qimei36                                 →  {"qimei36": "…"}
 ```
 
-**Linux / NAS 上推荐纯 Python 实现**（仓库 `examples/uskey-service/`，17~19 ms 出票，
-零图形依赖、不需要 qemu）：它用 AES-128-CBC + TEA 直接算出 uskey，只用标准库加
-`httpx` + `cryptography` 两个包。
+参考实现（Python）在 `examples/uskey-service/`，只是给你对照用的，**不必部署**。
 
 **Windows** 也可以把客户端的 `beacon_napi.node` + `qimei.dll` + `beacon_sdk.dll` +
-`beacon_wrapper.dll` 放进插件目录的 `native/`，插件直接调它们，不经 HTTP。
+`beacon_wrapper.dll` 放进插件目录的 `native/`，插件会优先用它们 —— 同样可选。
 
-`qimei36` 必须与 uskey 同源（同一台设备），否则上游判 403。没有真机值时，
-参考实现会**按账号自动生成随机设备**（每个 `originOpenID` 一台独立虚拟设备）。
-有真机值时**只绑定一个账号**（首个请求方），其余账号仍走随机设备，不共用 ——
+`qimei36` 必须与 uskey 同源（同一台设备），否则上游判 403。
+有真机值时**只绑定一个账号**（首个请求方），其余账号走随机设备，不共用 ——
 同一 qimei36 挂多个号会被上游看成"一台设备批量操作"。
 见 [docs/uskey-service.md](./docs/uskey-service.md)。
 
