@@ -285,12 +285,12 @@ test("发给上游的 UA 必须是 Marvis agent 自己的那个（三形状都�
   }
 })
 
-test("4100404 风控 → 503 risk_blocked，文案要说清「换账号没用、可能是设备/出口」", async () => {
+test("4100404 风控 → 429 risk_blocked（不能是 5xx，否则宿主会冷却整个 provider）", async () => {
   const s = stubFetch(() => upstreamError(403, { code: 4100404, msg: "客户端通用错误:请求被风控拦截" }))
   try {
     const req = requestFor("deepseek-v4.1-flash-1017")
     const res = await (await loaderOf()).fetch(req.url, req.init)
-    assert.equal(res.status, 503, "风控是可重试语义，交给宿主重试")
+    assert.equal(res.status, 429, "必须是 4xx：5xx 会让宿主把整个 provider 冷却，连累同 provider 的其它账号")
     const out = await res.json()
     assert.equal(out.error.code, "risk_blocked")
     assert.match(out.error.message, /设备指纹|出口/, "要说清是按设备/出口判的")
