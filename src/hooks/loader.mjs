@@ -605,15 +605,29 @@ export function loaderHook(input, options = {}) {
           /* 读不出来就按状态码判 */
         }
 
+        // 额度耗尽：上游 402 + 3000001「用户名下token不足」。
+        // 同样必须是 429 —— 402 的语义是「客户端该付费」，magpie 会把它当终态直接甩给用户，
+        // 既不换账号也不重试，等于这个 provider 在这一刻废了。
+        if (response.status === 402 || /3000001|token\s*不足|额度不足/i.test(text)) {
+          return errorResponse(
+            429,
+            "quota_exhausted",
+            "这个 Marvis 账号今天的令牌额度已用完（上游 402 / 3000001），已交给宿主换下一个账号。",
+          )
+        }
+
         if (AUTH_EXPIRED.test(text) || response.status === 401) {
           return errorResponse(401, "sign_in_expired", "Marvis 登录态已过期，请重新登录。", {
             "X-Magpie-Sign-In": "expired",
           })
         }
         if (RISK_BLOCK.test(text)) {
-          // 风控可重试：换新 uskey 就能过，交给宿主重试
+          // ⚠ 必须是 429 不能是 503：magpie 把 5xx 当「整个 provider 挂了」并做冷却，
+          //   会让同一 provider 下的其它还有额度的账号一起被停用。
+          //   4xx 才会被当成「这个账号这次不行」，按路由换下一个账号。
+          //   风控本身是设备/出口级的，换账号多半也没用，但至少不会连坐。
           return errorResponse(
-            503,
+            429,
             "risk_blocked",
             "上游风控拦截：这是 Marvis 按**设备指纹 / 出口**判的风控（不是登录失效、也不是密钥错）。"
               + "偶发一次通常是 uskey 用完了，宿主重试一次就过；**如果连续每次都是这句**，说明这台机器/这个出口被盯上了 ——"
