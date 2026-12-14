@@ -1,20 +1,23 @@
 # 在已有的 magpie 上装这个插件
 
 > 前提：**magpie 已经装好并在跑**（`magpie --version` 能出版本）。
-> 下面只讲这个插件本身：装、配出票、登录、验证。
+> 下面只讲这个插件本身：装、登录、验证。
 
 ---
 
 ## 0. 这个插件缺什么、需要你补什么
 
 ```
-插件本体        装上去就有（额度、模型列表、5 个对外模型、首行改写都在里面）
+插件本体        装上去就有（额度、模型列表、对外模型、首行改写都在里面）
 登录态          你自己 QQ/微信 登录一次（30 天，自动续）
-出票            ← 唯一需要动手的地方：上游要求 uskey 每次请求现算
-qimei36         ← 从一台真跑过 Marvis 客户端的机器上取一次
+出票            内建，不需要配（0.2.85 起）
+qimei36         内建，按账号自动派生（0.2.85 起）
 ```
 
 搞定后：额度可见、模型可选、对话能通、每日额度 1000 万计费 token。
+
+**出票不需要你做任何事。** 插件里有一份纯 JS 实现，装完直接用。
+第一次对话会慢一点（约 600ms 申请设备指纹），之后都是毫秒级。
 
 ---
 
@@ -22,8 +25,8 @@ qimei36         ← 从一台真跑过 Marvis 客户端的机器上取一次
 
 ```bash
 # ① 下载 Release 里的 zip，解开指向目录（不需要 git、不需要 npm 账号）
-unzip magpie-marvis-2api-0.2.93.zip -d ~/magpie-marvis-2api-0.2.93
-magpie plugin add ~/magpie-marvis-2api-0.2.93
+unzip magpie-marvis-2api-0.2.94.zip -d ~/magpie-marvis-2api-0.2.94
+magpie plugin add ~/magpie-marvis-2api-0.2.94
 
 # ② 直接从 GitHub
 magpie plugin add github:try2223/magpie-marvis-2api
