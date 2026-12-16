@@ -13,6 +13,7 @@ import { BASE_V1, DEFAULT_MODEL, DISPLAY_BY_SLOT, PROVIDER, canonicalModelId, is
 import { llmHeaders } from "../marvis/protocol.mjs"
 import { normalizeTools } from "../marvis/tool-schema.mjs"
 import { InvalidImageError, normalizeMessages } from "../marvis/images.mjs"
+import { riskGuard as defaultRiskGuard, RISK_COOLDOWN_MAX_MS } from "../marvis/risk-guard.mjs"
 
 /**
  * 上游说「模型不行」的信号 —— 只收**模型级**的，映射成 404（搁置这个模型，不打死账号）。
@@ -271,6 +272,16 @@ function errorResponse(status, code, message, headers = {}) {
   })
 }
 
+function riskCooldownResponse(state) {
+  const minutes = Math.max(1, Math.ceil(Number(state.remainingMs || 0) / 60000))
+  return errorResponse(
+    400,
+    "risk_cooling",
+    `Marvis 当前账号仍在本地风控冷却中，约 ${minutes} 分钟后解除。`
+      + "冷却期间插件不会向该账号的上游发请求，也不会触发 Magpie 的自动换号重试。",
+  )
+}
+
 /**
  * 把会被上游内容过滤拦下的身份句改写成能放行的形态。
  *
@@ -348,7 +359,8 @@ function credsOf(auth) {
   }
 }
 
-export function loaderHook(input, options = {}) {
+export function loaderHook(input, options = {}, deps = {}) {
+  const riskGuard = deps.riskGuard ?? defaultRiskGuard
   return async (getAuth) => {
     const auth = await getAuth()
     const creds = credsOf(auth)
@@ -370,6 +382,9 @@ export function loaderHook(input, options = {}) {
         if (!/\/(?:chat\/completions|messages|responses)\b(?!\/)/.test(url)) {
           return fetch(target, init)
         }
+
+        const cooling = riskGuard.check(creds.openid)
+        if (cooling.blocked) return riskCooldownResponse(cooling)
 
         /**
          * 发一次上游请求。**每次都重新签 uskey** —— 它是一次性的：
@@ -418,7 +433,9 @@ export function loaderHook(input, options = {}) {
             delete merged["content-encoding"]
             delete merged["Content-Encoding"]
           }
-          return fetch(url, { ...init, body: payload, headers: merged })
+          const response = await fetch(url, { ...init, body: payload, headers: merged })
+          if (response.ok) riskGuard.recordSuccess(creds.openid)
+          return response
         }
 
         /** 上游给流式响应时带的是 text/plain，但 body 是标准 SSE —— 归一化 content-type */
@@ -622,17 +639,20 @@ export function loaderHook(input, options = {}) {
           })
         }
         if (RISK_BLOCK.test(text)) {
-          // ⚠ 必须是 429 不能是 503：magpie 把 5xx 当「整个 provider 挂了」并做冷却，
-          //   会让同一 provider 下的其它还有额度的账号一起被停用。
-          //   4xx 才会被当成「这个账号这次不行」，按路由换下一个账号。
-          //   风控本身是设备/出口级的，换账号多半也没用，但至少不会连坐。
+          // 4100404 是上游来源/设备风控，不是可原地重试的瞬时限流。
+          // 返回不可重试的 400，并由插件按账号进入本地指数冷却：
+          // 既避免 Magpie 在多账号间自动重试放大请求，也不连累其它独立指纹账号。
+          const blocked = riskGuard.recordBlock(creds.openid, text)
+          const minutes = Math.max(1, Math.ceil(Number(blocked.cooldownMs || 0) / 60000))
+          const maxMinutes = Math.max(1, Math.round(RISK_COOLDOWN_MAX_MS / 60000))
           return errorResponse(
-            429,
+            400,
             "risk_blocked",
-            "上游风控拦截（4100404）：Marvis 按设备指纹和出口 IP 判的风控，"
-              + "不是登录失效、也不是密钥错。"
-              + "偶发一次交给宿主重试即可；如果连续每次都是这句，说明这台机器或出口 IP 被盯上了 —— "
-              + "停几分钟别并发打，或换个网络出口。同一设备上的多个账号会一起被拦，换账号无效。"
+            "上游风控拦截（4100404）：Marvis 拒绝了当前账号的请求，不是登录失效，也不是密钥错误。"
+              + `当前账号已进入约 ${minutes} 分钟本地冷却（连续触发会指数退避，最高 ${maxMinutes} 分钟）。`
+              + "插件返回不可重试的 HTTP 400，避免 Magpie 自动换号重试放大请求。"
+              + "若多个独立指纹账号同时出现 4100404，请停止请求并检查出口、IP 或上游策略；"
+              + "独立指纹不能保证永久绕过风控。"
               + `原始返回：${text.slice(0, 300)}`,
           )
         }
