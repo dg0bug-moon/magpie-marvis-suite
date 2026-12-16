@@ -123,7 +123,7 @@ jobs:
           fi
 
       # 附一个 npm 的成品 tgz：没有 npm 账号的人也能下载后本地安装
-      #   magpie plugin add ./magpie-marvis-2api-<版本>.tgz
+      #   magpie plugin add ./magpie-marvis-suite-<版本>.tgz
       - name: 附上成品包（zip 供本地安装，tgz 供 npm 方式）
         env:
           GH_TOKEN: ${{ github.token }}
@@ -132,9 +132,9 @@ jobs:
           set -euo pipefail
           VERSION=$(node -p "require('./package.json').version")
           # zip：解开后目录里就是 package.json，可以
-          #   magpie plugin add ./magpie-marvis-2api-<版本>
-          (cd . && zip -qr "../magpie-marvis-2api-${VERSION}.zip" . -x '.git/*' '*/node_modules/*')
-          mv ../magpie-marvis-2api-${VERSION}.zip .
+          #   magpie plugin add ./magpie-marvis-suite-<版本>
+          (cd . && zip -qr "../magpie-marvis-suite-${VERSION}.zip" . -x '.git/*' '*/node_modules/*')
+          mv ../magpie-marvis-suite-${VERSION}.zip .
           # tgz：npm pack 的标准产物
           npm pack --pack-destination .
           ls -l *.zip *.tgz
