@@ -1,13 +1,20 @@
-# 腾讯 Marvis · magpie 供应商插件
+# 腾讯 Marvis 完整方案 · Magpie 插件
 
-> **维护状态：正常维护。** 上游若改协议，本仓库会跟着修；问题请提 issue。
+> **维护状态：社区维护的非官方整合分支。** 上游若改协议，本仓库会按实际情况修正；
+> 问题请提 issue，但无法保证上游风控策略不变。
 
-> 非官方插件。Marvis 是腾讯的产品，本插件只是把它自己的模型网关接到 magpie 上，
-> 与腾讯无关。边界见下方「已知边界」。
+> Marvis 是腾讯的产品，Magpie 是 yetone 的项目；本仓库与两者均无官方关系。
+> 本仓库把社区可用的 Marvis 接入、每账号独立指纹、4100404 风控保护和诊断工具整合在一起。
 
-> 本仓库基于 [MYCF711/magpie-marvis](https://github.com/MYCF711/magpie-marvis) 0.2.57（MIT）修复：
-> 上游 2026-11-17 起要求 uskey 现签，原实现的随机字节一律 403。改了什么见
-> [CHANGELOG](./CHANGELOG.md) 的 0.2.59 一节。
+> 代码基线：[try2223/magpie-marvis-2api](https://github.com/try2223/magpie-marvis-2api)
+> `0.2.98`（MIT，提交 `04da5db`）；其上溯到
+> [MYCF711/magpie-marvis](https://github.com/MYCF711/magpie-marvis)（MIT）。
+> 完整引用、借鉴说明与许可证正文见 [NOTICE.md](./NOTICE.md)、[THIRD-PARTY.md](./THIRD-PARTY.md)
+> 与 [LICENSES/](./LICENSES/README.md)。
+
+> 2026-12-16 本机实测：Magpie `0.1.6632`，4 个账号逐个通过 `X-Magpie-Account` 固定请求，
+> 全部返回 HTTP 200；指纹缓存中生成了 4 个互不相同的 36 位 `qimei36`。
+> 这只是当时环境的实测，不是永久保证。
 
 把**腾讯 Marvis**（应用宝 AI 助手）背后的模型接进 [magpie](https://usemagpie.ai) /
 OpenCode —— 不用 API key，用你的 **QQ 或微信** 登录。
@@ -20,6 +27,9 @@ OpenCode —— 不用 API key，用你的 **QQ 或微信** 登录。
 
 - [DEPLOY-WITH-AI.md](./DEPLOY-WITH-AI.md) — 把 zip 丢给 AI 就能装好（推荐）
 - [docs/install.md](./docs/install.md) — 手动安装的完整步骤
+- [docs/SOLUTION.md](./docs/SOLUTION.md) — 完整方案：逐账号指纹、冷却、并发、诊断
+- [docs/CLASH.md](./docs/CLASH.md) — Clash / 出口 / fake-IP 的辅助排查
+- [docs/RESEARCH.md](./docs/RESEARCH.md) — 社区报告与证据索引
 - [CHANGELOG.md](./CHANGELOG.md) — 每个版本改了什么
 
 **给二次开发 / 维护者**
@@ -30,6 +40,8 @@ OpenCode —— 不用 API key，用你的 **QQ 或微信** 登录。
 - [CHECKLIST.md](./CHECKLIST.md) — 交付前 / 发版前两张表
 - [docs/uskey-service.md](./docs/uskey-service.md) — 出票桥（可选，多机共用一个账号池时才需要）
 - [THIRD-PARTY.md](./THIRD-PARTY.md) — 第三方代码声明
+- [NOTICE.md](./NOTICE.md) — 完整来源、提交号与许可对照
+- [LICENSES/](./LICENSES/README.md) — 第三方许可证正文
 
 **只是想用的话，读完 DEPLOY-WITH-AI.md 就够了**，其它是给改代码的人看的。
 
@@ -38,19 +50,23 @@ OpenCode —— 不用 API key，用你的 **QQ 或微信** 登录。
 前提：**magpie 已经装好**。四步，完整版见 [docs/install.md](./docs/install.md)。
 
 ```bash
-# ① 装插件（zip 解开的目录最稳；npm 未发布时用 github:）
-unzip magpie-marvis-2api-0.2.98.zip -d ~/magpie-marvis-2api-0.2.98
-magpie plugin add ~/magpie-marvis-2api-0.2.98
+# ① 先看是否已经装了别的 marvis 插件；同一个 provider 不要同时启用两份
+magpie plugin list
 
-# ② 出票：**不需要任何配置**
+# ② 从 GitHub 安装本仓库
+magpie plugin add 'github:dg0bug-moon/magpie-marvis-suite'
+
+# ③ 出票：**不需要任何配置**
 #    插件内建纯 JS 实现，装完就能用。
 #    第一次请求会向上游申请 qimei36（约 600ms），之后 1ms，并落盘缓存。
 
-# ③ 登录（服务器用「粘贴回调地址」那条）
+# ④ 默认并发设为 1，暴露两个常用模型，再登录/检查账号
+magpie provider at-once marvis 1
+magpie provider models marvis +deepseek-v4.1-flash-1017 +deepseek-v4.1-flash-1017-antidowngrade
 magpie plugin login marvis
 
-# ④ 验证
-magpie accounts          # ● marvis 账号1  令牌用量 24% …
+# ⑤ 只读检查（不请求上游）
+node scripts/marvis-doctor.mjs
 ```
 
 > ⚠ **别用 `.tgz` 装**：`magpie plugin add xxx.tgz` 会报
@@ -62,6 +78,9 @@ magpie accounts          # ● marvis 账号1  令牌用量 24% …
 |---|---|
 | **模型** | DeepSeek V4.1 Flash（主路由 + 防降级路由，**两条都能识图**）、DeepSeek V4 Flash、hy4-flash、HY-Vision 2.0 instruct —— **共 5 个对外模型**（Claude/GPT 槽位在免费号上无权限，已在 0.2.70 屏蔽） |
 | **额度** | 一个号每天 1000 万**计费** token（缓存免费 + 输入输出五折，实际能跑 2000 万～5000 万+） |
+| **多账号隔离** | 每个账号按 `originOpenID` 独立生成 `qimei36` 和 `uskey`，不共用设备指纹 |
+| **风控保护** | `4100404` 映射为不可重试的 HTTP 400，并按账号进入 5→10→…→60 分钟本地冷却 |
+| **并发默认** | provider/插件默认并发 `1`，避免突发请求放大风控 |
 | **流式** | ✅ SSE 逐 token |
 | **思考** | ✅ `reasoning_content` 可见 |
 | **工具调用** | ✅ 完整 function calling |
@@ -123,9 +142,7 @@ Marvis 免费账号 **一个号每天 1000 万计费 token**（`total_tokens`）
 ## 装
 
 ```bash
-magpie plugin add magpie-marvis-2api                       # npm（若已发布）
-magpie plugin add github:try2223/magpie-marvis-2api        # 直接从 GitHub
-magpie plugin add ./magpie-marvis-2api-0.2.98            # 下载 Release 里的 zip 解开后指向这个目录
+magpie plugin add 'github:dg0bug-moon/magpie-marvis-suite'
 ```
 
 装完登录。命令行：
@@ -133,6 +150,11 @@ magpie plugin add ./magpie-marvis-2api-0.2.98            # 下载 Release 里的
 ```bash
 magpie plugin login marvis
 ```
+
+如果你此前装过 `@jixing475/magpie-marvis`、`try2223/magpie-marvis-2api` 或其它
+注册同一个 `marvis` provider 的插件，请先用 `magpie plugin off '<旧插件名>'` 停用旧插件，
+再安装/启用本仓库；两份同时启用会争用同一个 provider id。详细迁移步骤见
+[docs/SOLUTION.md](./docs/SOLUTION.md)。
 
 或图形界面：magpie 设置里 **供应商 → 添加 → 腾讯 Marvis**。三种登录方式：
 
@@ -176,14 +198,34 @@ POST /uskey   {"bus_info": "…", "guid": "…"}  →  {"uskey": "…", "qimei36
 `beacon_wrapper.dll` 放进插件目录的 `native/`，插件会优先用它们 —— 同样可选。
 
 `qimei36` 必须与 uskey 同源（同一台设备），否则上游判 403。
-有真机值时**只绑定一个账号**（首个请求方），其余账号走随机设备，不共用 ——
-同一 qimei36 挂多个号会被上游看成"一台设备批量操作"。
+本插件为每个账号生成独立 `qimei36`：不要把一个账号的缓存文件复制到其它账号或其它机器共用。
 见 [docs/uskey-service.md](./docs/uskey-service.md)。
 
-## 一个 uskey 只能用两次
+## 每次请求现签 uskey
 
-上游对 uskey 有配额：**同一个 uskey 第 3 次请求起 403**（等 75 秒仍 403，是配额不是频率）。
-所以插件**每次请求都现签一个**，且 nonce 与 bus_info 一起重算。
+早期社区曾观察到“同一个 uskey 第 3 次请求起 403”的配额现象；当前实现不依赖这个假设：
+**每次请求都重新生成 nonce、bus_info，并用当前账号的 `qimei36` 现场签 uskey**。
+
+## 4100404 风控保护
+
+`src/marvis/risk-guard.mjs` 会把每个账号的 `4100404` 单独处理：
+
+- 插件返回 **HTTP 400**（`risk_blocked`），避免 Magpie 把它当 429/5xx 做自动重试和换号放大；
+- 当前账号进入本地冷却：**5 分钟起步，连续触发按 2 倍退避，最高 60 分钟**；
+- 冷却期内的请求直接返回 `400 risk_cooling`，**一次上游请求都不发**；
+- 冷却状态按账号摘要保存到 `$MAGPIE_CONFIG/marvis-risk/<account-hash>.json`，不连累其它独立账号；
+- 成功请求会清除该账号的冷却状态并重置退避。
+
+诊断命令：
+
+```bash
+node scripts/marvis-doctor.mjs
+node scripts/marvis-doctor.mjs --network   # 解析 Marvis 域名并识别 fake-IP
+node scripts/marvis-doctor.mjs --smoke     # 显式逐账号单次真实验证；遇风控立即停
+```
+
+方案细节、安装迁移和故障分流见 [docs/SOLUTION.md](./docs/SOLUTION.md)，
+社区依据与限制见 [docs/RESEARCH.md](./docs/RESEARCH.md)。
 
 ## 多账号
 
@@ -196,14 +238,20 @@ magpie accounts                   # ● 在岗  ○ 待命（前面的用完自�
 `"on": true|false`，改完重启 magpie。
 
 额度是**按号**算的（每号每天 1000 万计费 token），换号不共享。
+设备指纹和 4100404 冷却也按账号隔离；但账号全都在同一风控窗口内时，仍应停止请求排查出口或上游策略。
 
 ## 已知边界
 
 - **非官方**：Marvis 随时可能改协议。改了就提 issue。
+- **不保证绕过风控**：独立指纹能降低“同设备多号”连坐概率，但上游可能按来源、出口或新策略拦截；
+  2026-12-01 社区甚至有来源级拦截的报告。不要连续高频重试，恢复时间没有官方承诺。
+- **建议默认并发 1**：插件 `maxConcurrency` 已设为 1；安装后可用
+  `magpie provider at-once marvis 1` 再确认。不要用突发并发压测账号。
 - **登录态 30 天**：`refresh` 会**成对轮换** token，旧的立刻失效。插件已经串行化了刷新
   （同账号同时只允许一次），但如果你在 Marvis 客户端里也登录同一个号，两边会互相打掉。
 - **跨平台**：出票服务在 Linux 上可用纯 Python 实现（见上节，不需要 qemu）；「从本机 Marvis 导入」这条登录路仅在 Windows 可用。
-- **一个 qimei36 只给一台机器用**：两台同时用会互相踩，表现是「刚还能用，突然所有请求 403」。
+- **不要把同一份 `qimei36` 缓存复制到多个账号或多台机器共用**：每个账号应使用自己的缓存；
+  混用可能让上游把多个来源视作同一设备。
 - **`/v1/chat/completions` 不需要 UAL 签名**：那是 `/v3/*` 业务接口的事。把签名头加到模型
   网关上会从 `403 风控` 变成 `401 登录态过期`。
 - **模型槽位与实际模型不总是一一对应**（实测，2026-12-07 免费号）：
@@ -312,9 +360,11 @@ node scripts/probe-served-model.mjs --json   # 机器可读；退出码 2 = 有�
 ```bash
 node scripts/check.mjs      # 合规检查（退出码非 0 就是不合规）
 node --test                 # 语义测试
+node scripts/marvis-doctor.mjs  # 本机只读诊断（--network / --smoke 可选）
 node tests/e2e-live.mjs     # 真实网关端到端（需要有效登录态）
 ```
 
 ## 许可
 
-MIT。详见 [LICENSE](./LICENSE)，归属说明见 [NOTICE.md](./NOTICE.md)。
+MIT。详见 [LICENSE](./LICENSE)；完整来源、改动、提交号与许可见
+[NOTICE.md](./NOTICE.md)、[THIRD-PARTY.md](./THIRD-PARTY.md) 和 [LICENSES/](./LICENSES/README.md)。

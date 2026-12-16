@@ -1,5 +1,38 @@
 # 更新记录
 
+## 0.3.0 — 2026-12-16
+
+### 完整方案整合（非官方）
+
+以 `try2223/magpie-marvis-2api` 0.2.98（MIT）为基线，新增：
+
+- **逐账号独立指纹**：沿用按 `originOpenID` 派生固定 MAC、申请独立 `qimei36`、
+  每请求本地现签 `uskey` 的实现；4 个账号实测得到 4 个不同的 36 位 `qimei36`。
+- **4100404 风控保护**：
+  - 将 4100404 映射为不可重试的 HTTP 400 `risk_blocked`，避免 Magpie 按 429/5xx
+    在账号间自动重试放大请求；
+  - 按账号 SHA-256 摘要持久化冷却状态（5 分钟起步、2 倍退避、最高 60 分钟）；
+  - 冷却期内本地返回 HTTP 400 `risk_cooling`，不访问上游，不连累其它账号；
+  - 请求成功后清除当前账号的冷却状态并重置退避。
+- **默认并发改为 1**：`package.json` 的 `magpie.maxConcurrency` 与 `src/auth.mjs` 同步改为 1，
+  降低突发流量触发风控的概率。
+- **诊断工具**：新增 `scripts/marvis-doctor.mjs`：
+  - 默认只读检查账号、模型、指纹缓存唯一性与冷却状态；
+  - `--network` 解析 Marvis 域名并识别 `198.18.0.0/15` fake-IP；
+  - `--smoke` 用 `X-Magpie-Account` 逐账号单次固定验证，遇风控立即停止。
+- **文档与归属**：
+  - 新增 `docs/SOLUTION.md`、`docs/CLASH.md`、`docs/RESEARCH.md`；
+  - 重写 `NOTICE.md` / `THIRD-PARTY.md`，补充完整来源、提交号、借鉴范围与许可证正文
+    （`LICENSES/`）；
+  - 包名与仓库地址切换为 `magpie-marvis-suite`。
+
+### 验证基线
+
+- 2026-12-16：4 个 Marvis 账号逐个通过 `X-Magpie-Account` 固定请求返回 HTTP 200；
+  指纹缓存 4 条记录均为合法 36 位 `qimei36` 且互不相同；
+- 离线单测覆盖冷却、并发隔离、成功复位、缓存校验与 4100404 映射。
+- 当前实测只覆盖 `deepseek-v4.1-flash-1017` 等已列出模型；上游策略变化不在保证范围内。
+
 ## 0.2.98 — 2026-12-16
 
 ### 文档：默认视觉模型与安装示例

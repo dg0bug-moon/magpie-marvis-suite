@@ -1,13 +1,13 @@
 # 丢给 AI 的部署说明
 
-> 把这份文件连同 zip 一起给 AI，它就能把插件装好。
+> 把这份文件连同仓库地址（或压缩包）一起给 AI，它就能把插件装好。
 > 人类读者请看 [README](./README.md)。
 
 ---
 
 ## 你要做的事
 
-把 `magpie-marvis-2api-0.2.93.zip` 装进用户已有的 magpie，然后引导用户登录。
+把 `github:dg0bug-moon/magpie-marvis-suite`（或对应的本地压缩包）装进用户已有的 magpie，然后引导用户登录。
 
 **前提**：magpie 已经装好并在运行。如果 `magpie --version` 报错，先停下来告诉用户「需要先装 magpie」，不要自己去装。
 
@@ -29,8 +29,10 @@ magpie --version
 ### 第二步：解压并安装
 
 ```bash
-unzip magpie-marvis-2api-0.2.93.zip -d ~/magpie-marvis-2api-0.2.93
-magpie plugin add ~/magpie-marvis-2api-0.2.93
+magpie plugin list
+# 如果已有注册 marvis provider 的其它插件，先停用它
+magpie plugin off '<旧插件名>'
+magpie plugin add 'github:dg0bug-moon/magpie-marvis-suite'
 ```
 
 判断成功：命令退出码为 0，没有 `exports no opencode plugin function` 这类报错。
@@ -134,11 +136,13 @@ journalctl -u magpie -n 50 --no-pager | grep -i "marvis\|qimei"
 
 **对话返回 403，内容是 `4100404`**
 
-这是上游风控或出票问题。依次确认：
+这是上游风控。先停止请求，不要让宿主自动换号重试。依次确认：
 
-1. 版本是不是 0.2.85 以上（`grep version ~/magpie-marvis-2api-0.2.93/package.json`）
-2. 同一台机器有没有跑两份 magpie（会互相踩设备指纹）
-3. 等待 5 分钟后重试一次（偶发风控会自己恢复）
+1. 是否只启用了一套注册 `marvis` provider 的插件（`magpie plugin list`）
+2. 并发是否明确设为 1（`magpie provider at-once marvis 1`）
+3. 在仓库目录运行 `node scripts/marvis-doctor.mjs`，查看冷却账号和指纹缓存
+4. 插件会按账号写入 5 分钟起步的本地冷却；冷却期内不要继续试
+5. 若多个独立账号同时风控，先停下来检查出口 IP / 代理 / Clash 和上游变化
 
 **对话返回 404，说模型不存在**
 
@@ -151,7 +155,7 @@ journalctl -u magpie -n 50 --no-pager | grep -i "marvis\|qimei"
 - 不要修改 `src/` 下的任何文件
 - 不要改 `package.json` 的版本号
 - 不要把 `plugin-auth.json` 里的令牌打印出来或发给别人
-- 不要为了"让它更快"去调 `MARVIS_USKEY_URL`
+- 不要为了"让它更快"去调高并发或配置不按 `originOpenID` 隔离的外部出票桥
 
 ---
 
