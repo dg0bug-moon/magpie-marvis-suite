@@ -17,6 +17,7 @@ qimei36 来源优先级（按请求里的 originOpenID 逐个解析）：
       uskey_local.py / qimei_generate.py
 """
 import asyncio
+import hashlib
 import json
 import os
 import re
@@ -41,6 +42,19 @@ TZ = timezone(timedelta(hours=8))
 _LOCK = threading.Lock()
 _MEM = {}          # openid -> {mac, qimei36, source, created}
 _STATE_OK = True   # 落盘失败时只警告，不影响出票
+
+
+def _fingerprint(value):
+    """日志与 /devices 只暴露不可逆摘要，不打印 openid / qimei 原文。"""
+    return hashlib.sha256(str(value).encode("utf-8")).hexdigest()[:12]
+
+
+def _account_key(openid):
+    """设备表的 key 只保存加盐 SHA-256，不把 openid 明文写入状态文件。"""
+    text = str(openid or "")
+    if text.startswith("sha256:") and len(text) == 71:
+        return text
+    return "sha256:" + hashlib.sha256(("marvis-uskey-service:" + text).encode("utf-8")).hexdigest()
 
 
 def _now():
@@ -108,7 +122,7 @@ def synth_qimei(mac):
     try:
         return asyncio.run(go())
     except Exception as e:
-        print("[uskey] 签发失败 (%s): %s" % (mac, str(e)[:120]), flush=True)
+        print("[uskey] 签发失败 (%s): %s" % (_fingerprint(mac), str(e)[:120]), flush=True)
         return ""
 
 
@@ -124,6 +138,7 @@ def openid_from_bus_info(bus_info):
 
 def qimei_for(openid):
     """按 openid 解析 qimei36，返回 (qimei36, source)。"""
+    key = _account_key(openid) if openid else ""
     # ① 环境变量：全局强制
     env = (os.environ.get("MARVIS_QIMEI36") or "").strip()
     if env:
@@ -138,15 +153,15 @@ def qimei_for(openid):
         with _LOCK:
             owner = _MEM.get("_real_owner", "")
             if not owner:
-                owner = openid
+                owner = key
                 _MEM["_real_owner"] = owner
-                print("[uskey] 账号 %s.. 绑定真机 qimei36（owner，固定）"
-                      % openid[:8], flush=True)
-            if openid == owner:
-                rec = _MEM.get(openid)
+                print("[uskey] 账号 %s 绑定真机 qimei36（owner，固定）"
+                      % _fingerprint(openid), flush=True)
+            if key == owner:
+                rec = _MEM.get(key)
                 if not isinstance(rec, dict) or not rec.get("qimei36"):
-                    _MEM[openid] = {"mac": "real-device", "qimei36": cfg,
-                                    "source": "real", "created": _now()}
+                    _MEM[key] = {"mac": "real-device", "qimei36": cfg,
+                                 "source": "real", "created": _now()}
                 _save_state()
                 return cfg, "real-owner"
         # 非 owner 继续往下走随机路径
@@ -161,7 +176,7 @@ def qimei_for(openid):
 
     # ④ 账号级：内存/磁盘里有就用
     with _LOCK:
-        rec = _MEM.get(openid)
+        rec = _MEM.get(key)
         if rec and rec.get("qimei36"):
             return rec["qimei36"], "device:" + rec.get("mac", "")
 
@@ -170,11 +185,11 @@ def qimei_for(openid):
         q = synth_qimei(mac)
         if not q:
             return "", "none"
-        _MEM[openid] = {"mac": mac, "qimei36": q,
-                        "source": "generated", "created": _now()}
+        _MEM[key] = {"mac": mac, "qimei36": q,
+                     "source": "generated", "created": _now()}
         _save_state()
-        print("[uskey] 新账号 %s.. → 设备 %s → qimei36 %s…"
-              % (openid[:8], mac, q[:12]), flush=True)
+        print("[uskey] 新账号 %s → 设备 %s → qimei36 %s"
+              % (_fingerprint(openid), _fingerprint(mac), _fingerprint(q)), flush=True)
         return q, "new:" + mac
 
 
@@ -210,14 +225,14 @@ class H(BaseHTTPRequestHandler):
                 for oid, r in _MEM.items():
                     if oid == "_real_owner" or not isinstance(r, dict):
                         continue
-                    mask[oid[:8] + "…"] = {
-                        "mac": r.get("mac"),
-                        "qimei36": (r.get("qimei36") or "")[:12] + "…",
+                    mask[_fingerprint(oid)] = {
+                        "mac": _fingerprint(r.get("mac", "")),
+                        "qimei36": _fingerprint(r.get("qimei36", "")),
                         "source": r.get("source"),
                         "created": r.get("created"),
                         "real_owner": (oid == owner)}
             return self._json(200, {"ok": True, "devices": mask,
-                                    "real_owner": (owner[:8] + "…") if owner else "",
+                                    "real_owner": _fingerprint(owner) if owner else "",
                                     "state_ok": _STATE_OK})
         if path == "/qimei36":
             # 兼容旧的单值接口：不带参数时返回"全局值"，没有则说明需要用 /uskey
@@ -244,17 +259,18 @@ class H(BaseHTTPRequestHandler):
             oid = (body.get("openid") or "").strip()
             if not oid:
                 return self._json(400, {"ok": False, "error": "openid required"})
+            key = _account_key(oid)
             purge = bool(body.get("purge"))
             with _LOCK:
-                was_owner = (_MEM.get("_real_owner") == oid)
+                was_owner = (_MEM.get("_real_owner") == key)
                 if purge:
-                    removed = _MEM.pop(oid, None)
+                    removed = _MEM.pop(key, None)
                 else:
                     removed = None   # 默认保留设备记录
                 # 不清 _real_owner：owner 被删期间真机值闲置，该号回来即复用
                 _save_state()
-            print("[uskey] forget %s..  %s  owner=%s"
-                  % (oid[:8],
+            print("[uskey] forget %s  %s  owner=%s"
+                  % (_fingerprint(oid),
                      "彻底删除记录" if purge else "保留设备记录（重加即恢复）",
                      "是（真机值闲置，该号回来即复用）" if was_owner else "否"),
                   flush=True)
@@ -292,21 +308,30 @@ class H(BaseHTTPRequestHandler):
 
 def _bootstrap():
     """启动时把磁盘记录读进内存；若配置了真机值则顺带打印。"""
+    migrated = False
     with _LOCK:
-        for oid, rec in _load_state().items():
-            if oid == "_real_owner":
-                _MEM["_real_owner"] = rec if isinstance(rec, str) else ""
+        for raw_key, rec in _load_state().items():
+            if raw_key == "_real_owner":
+                owner = rec if isinstance(rec, str) else ""
+                _MEM["_real_owner"] = _account_key(owner) if owner else ""
+                if owner and not owner.startswith("sha256:"):
+                    migrated = True
                 continue
             if isinstance(rec, dict) and rec.get("qimei36"):
-                _MEM[oid] = rec
+                key = _account_key(raw_key)
+                if key != raw_key:
+                    migrated = True
+                _MEM[key] = rec
+    if migrated:
+        _save_state()
     cfg = _config_qimei()
     env = (os.environ.get("MARVIS_QIMEI36") or "").strip()
     if env:
         print("[uskey] 全局强制 qimei36（env），忽略账号级分配", flush=True)
     elif cfg:
         _o = _MEM.get("_real_owner") or ""
-        print("[uskey] 真机 qimei36 %s… 固定绑定账号 %s（其余走随机）"
-              % (cfg[:12], (_o[:8] + "..") if _o else "未绑定，等首个账号"),
+        print("[uskey] 真机 qimei36 %s 固定绑定账号 %s（其余走随机）"
+              % (_fingerprint(cfg), _fingerprint(_o) if _o else "未绑定，等首个账号"),
               flush=True)
     else:
         print("[uskey] 未配置真机值 → 按 originOpenID 分配独立随机设备，已存 %d 个"
