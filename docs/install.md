@@ -24,12 +24,12 @@ qimei36         内建，按账号自动派生（0.2.85 起）
 ## 1. 装插件
 
 ```bash
-# ① 下载 Release 里的 zip，解开指向目录（不需要 git、不需要 npm 账号）
-unzip magpie-marvis-2api-0.2.97.zip -d ~/magpie-marvis-2api-0.2.97
-magpie plugin add ~/magpie-marvis-2api-0.2.97
+# ① 直接安装本仓库
+magpie plugin add 'github:dg0bug-moon/magpie-marvis-suite'
 
-# ② 直接从 GitHub
-magpie plugin add github:try2223/magpie-marvis-2api
+# 如果之前装过其它注册 marvis provider 的插件，先停用它：
+magpie plugin list
+magpie plugin off '<旧插件名>'
 ```
 
 > ⚠ 别用 `.tgz`：`magpie plugin add xxx.tgz` 会报
@@ -37,8 +37,15 @@ magpie plugin add github:try2223/magpie-marvis-2api
 
 ```bash
 magpie plugin list
-# magpie-marvis-2api  on
-#   marvis (腾讯 Marvis TENCENT, 8 models)  not signed in
+# magpie-marvis-suite  on
+#   marvis (腾讯 Marvis TENCENT, 5 models)  not signed in
+```
+
+安装后建议确认并发和模型：
+
+```bash
+magpie provider at-once marvis 1
+magpie provider models marvis +deepseek-v4.1-flash-1017 +deepseek-v4.1-flash-1017-antidowngrade
 ```
 
 ---
@@ -147,7 +154,11 @@ magpie accounts
 
 ```bash
 magpie quota                # 额度
-magpie plugin list          # 8 models + signed in
+magpie plugin list          # 已暴露模型 + signed in
+node scripts/marvis-doctor.mjs
+node scripts/marvis-doctor.mjs --network
+# 显式验证每个启用账号各一次；遇风控会立即停止
+node scripts/marvis-doctor.mjs --smoke
 ```
 
 打一发（端口和 key 换成你自己的）：
@@ -193,8 +204,10 @@ magpie web                     # 打开面板
 |---|---|
 | 令牌 30 天 | `refresh` 成对轮换，旧 token 立刻失效。**同一账号只能一处持有**，两处会互相顶掉 |
 | 额度 | 每号每天 1000 万**计费** token；缓存读取不计费，输入输出各五折 |
-| uskey | 一张票只能用两次，插件每次请求现签 |
-| 上游变更 | 协议一变就 403 4100404，提 issue |
+| 设备指纹 | 每个账号按 `originOpenID` 独立生成 `qimei36`；首次请求懒生成 |
+| uskey | 每次请求按当前 `bus_info` 现签，不复用 |
+| 4100404 | 插件返回不可重试 400，当前账号进入 5→60 分钟本地冷却；其它账号独立 |
+| 上游变更 | 协议或风控策略一变就可能 403 4100404；先停手，再用 doctor 检查 |
 
 ---
 
@@ -202,8 +215,10 @@ magpie web                     # 打开面板
 
 | 现象 | 先查 |
 |---|---|
-| 一发对话 `4100404` | 出票通不通（`/qimei36` 有值吗）、`MARVIS_USKEY_URL` 设没设 |
-| 时好时坏 | 两台机器是不是用了同一个 qimei36 |
+| 单账号 `400 risk_blocked` / `4100404` | 当前账号进入本地冷却；停手等待，用 `node scripts/marvis-doctor.mjs` 看冷却数 |
+| 单账号 `400 risk_cooling` | 本地冷却拦截，没有向上游发请求；等冷却到期 |
+| 多个独立账号同时 `4100404` | 不要继续换号重试；检查出口/Clash、网络来源或上游策略，见 [CLASH.md](./CLASH.md) |
+| 时好时坏 | 是否混用了同一份 `qimei36` 缓存，或多台机器同时用同一账号/指纹 |
 | `invalid_api_key` | `plugin-auth.json` 里有同名的旧条目，删掉多余的再重启 |
 | 401 `登录态过期` | 别给 `/v1/chat/completions` 加 UAL 签名，那是 `/v3/*` 的事 |
 | `exports no OpenCode plugin function` | 用 `.tgz` 装了，换 zip 解开的目录 |
