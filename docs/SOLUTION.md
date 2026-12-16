@@ -1,7 +1,10 @@
 # 完整方案：Magpie 插件为主，辅助工具与文档为辅
 
-> 状态日期：2026-12-16。非官方方案，不代表腾讯或 Magpie 官方。
+> **学习用途声明：仅供学习、协议研究与个人技术验证，禁止商业使用、转售、共享账号或用于规避平台规则。**
+
+> 状态日期：2026-12-16。非官方方案，不代表 Marvis 原厂或 Magpie 官方。
 > 版权与许可见仓库根目录 [`NOTICE.md`](../NOTICE.md)、[`THIRD-PARTY.md`](../THIRD-PARTY.md)。
+> 数据流、脱敏与本地缓存见 [`PRIVACY.md`](./PRIVACY.md)。
 
 ## 1. 解决的问题
 
@@ -30,6 +33,7 @@
 默认不需要 Python、curl、DLL 或外部出票服务。相关缓存：
 
 - `$MAGPIE_CONFIG/marvis-qimei-cache.json`（未设置时通常是 `~/.config/magpie/marvis-qimei-cache.json`）。
+  缓存键使用 openid 的加盐 SHA-256 摘要，不保存明文 openid；旧缓存会自动迁移。
 
 缓存按账号懒生成：某个账号第一次发请求时会向上游申请自己的 `qimei36`，之后命中缓存。
 

@@ -1,7 +1,10 @@
 # 在已有的 magpie 上装这个插件
 
+> **学习用途声明：本项目仅供学习、协议研究与个人技术验证，禁止商业使用、转售、共享账号或用于规避平台规则。**
+
 > 前提：**magpie 已经装好并在跑**（`magpie --version` 能出版本）。
 > 下面只讲这个插件本身：装、登录、验证。
+> 数据流、脱敏与本地缓存说明见 [PRIVACY.md](./PRIVACY.md)。
 
 ---
 
@@ -38,7 +41,7 @@ magpie plugin off '<旧插件名>'
 ```bash
 magpie plugin list
 # magpie-marvis-suite  on
-#   marvis (腾讯 Marvis TENCENT, 5 models)  not signed in
+#   marvis (Marvis（学习用途）, 5 models)  not signed in
 ```
 
 安装后建议确认并发和模型：

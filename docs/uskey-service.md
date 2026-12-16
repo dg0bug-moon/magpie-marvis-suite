@@ -59,10 +59,10 @@ Environment=MARVIS_USKEY_URL=http://127.0.0.1:4617/uskey
 
 ```json
 {
-  "5A428647C87D7ADC9DF0DC7E192CF0C1": {
+  "<账号摘要占位>": {
     "created": "2026-12-14T05:08:40+08:00",
-    "mac": "86:c6:c7:03:dc:20",
-    "qimei36": "70379798762996ef1ef2cfba30001a41ac0e",
+    "mac": "02:00:00:00:00:01",
+    "qimei36": "0123456789abcdef012345673000deadbeef",
     "source": "generated"
   }
 }
@@ -76,7 +76,7 @@ Environment=MARVIS_USKEY_URL=http://127.0.0.1:4617/uskey
 
 ```json
 // config.json（与 uskey_service.py 同目录）
-{"marvis_qimei36": "ae4d11adae8bf584ed1aed8730001911ac06"}
+{"marvis_qimei36": "0123456789abcdef012345673000deadbeef"}
 ```
 
 规则：
@@ -151,7 +151,7 @@ curl http://127.0.0.1:4617/devices
 curl -X POST http://127.0.0.1:4617/uskey \
   -H 'Content-Type: application/json' \
   -d '{"bus_info":"marvisAgentTag=main&...&originOpenID=<你的openid>","guid":"<你的guid>"}'
-# {"ok":true,"uskey":"CsDVDCER…","len":504,"qimei36":"…","qimei_source":"device:86:c6:…"}
+# {"ok":true,"uskey":"<504字符占位>…","len":504,"qimei36":"<占位>","qimei_source":"device:02:00:…"}
 ```
 
 `uskey` 有 504 字符、`qimei_source` 不是 `none`，就说明通了。
