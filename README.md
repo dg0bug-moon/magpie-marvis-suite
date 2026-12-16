@@ -39,8 +39,8 @@ OpenCode —— 不用 API key，用你的 **QQ 或微信** 登录。
 
 ```bash
 # ① 装插件（zip 解开的目录最稳；npm 未发布时用 github:）
-unzip magpie-marvis-2api-0.2.97.zip -d ~/magpie-marvis-2api-0.2.97
-magpie plugin add ~/magpie-marvis-2api-0.2.97
+unzip magpie-marvis-2api-0.2.98.zip -d ~/magpie-marvis-2api-0.2.98
+magpie plugin add ~/magpie-marvis-2api-0.2.98
 
 # ② 出票：**不需要任何配置**
 #    插件内建纯 JS 实现，装完就能用。
@@ -66,6 +66,9 @@ magpie accounts          # ● marvis 账号1  令牌用量 24% …
 | **思考** | ✅ `reasoning_content` 可见 |
 | **工具调用** | ✅ 完整 function calling |
 | **系统提示词** | ✅ 完全可替换（`messages[0]`） |
+
+> 如果 magpie 有全局「视觉模型」设置，建议指向 `marvis/HY-Vision-2.0-instruct`；
+> DeepSeek 主路由也能识图，但 HY-Vision 更专注图片理解。
 
 ## 计费 / 额度
 
@@ -122,7 +125,7 @@ Marvis 免费账号 **一个号每天 1000 万计费 token**（`total_tokens`）
 ```bash
 magpie plugin add magpie-marvis-2api                       # npm（若已发布）
 magpie plugin add github:try2223/magpie-marvis-2api        # 直接从 GitHub
-magpie plugin add ./magpie-marvis-2api-0.2.97            # 下载 Release 里的 zip 解开后指向这个目录
+magpie plugin add ./magpie-marvis-2api-0.2.98            # 下载 Release 里的 zip 解开后指向这个目录
 ```
 
 装完登录。命令行：
