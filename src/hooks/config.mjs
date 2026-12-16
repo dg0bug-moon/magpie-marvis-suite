@@ -34,6 +34,8 @@ import {
   isUnavailableModel,
 } from "../context.mjs"
 
+export const LEGACY_PROVIDER_NAMES = new Set(["腾讯 Marvis TENCENT", "Tencent Marvis TENCENT"])
+
 /**
  * 候选值 → 去掉首尾空白的字符串。
  *
@@ -227,8 +229,10 @@ export function configHook() {
       return
     }
 
-    // 已有配置：只补缺，用户改过的优先
-    existing.name ??= PROVIDER_NAME
+    // 已有配置：只补缺，用户改过的优先；仅迁移旧版默认展示名
+    if (!existing.name || LEGACY_PROVIDER_NAMES.has(String(existing.name).trim())) {
+      existing.name = PROVIDER_NAME
+    }
     existing.npm ??= SDK
     existing.api ??= BASE_V1
     existing.models = mergeModels(staticModels(), existing.models)
