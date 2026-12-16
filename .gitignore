@@ -14,3 +14,19 @@ tmp/
 # Python 字节码（参考出票服务是 Python）
 __pycache__/
 *.pyc
+
+# 本机运行态 / 可能含账号或设备标识的缓存与凭据（绝不提交）
+.env
+.env.*
+marvis-qimei-cache.json
+qimei-devices.json
+marvis-risk/
+config.json
+plugin-auth.json
+plugin-providers.json
+providers.json
+logins.json
+auth.json
+native/
+*.pem
+*.key

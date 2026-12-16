@@ -1,11 +1,11 @@
 {
   "package": "magpie-marvis-suite",
-  "name": "腾讯 Marvis TENCENT",
+  "name": "Marvis（学习用途）",
   "providers": [
     "marvis"
   ],
   "summary": {
-    "en": "Complete Tencent Marvis integration for magpie: per-account independent QIMEI/uskey fingerprints, non-amplifying 4100404 risk cooldown, safe concurrency, multi-account verification, and diagnostics.",
-    "zh": "面向 magpie 的腾讯 Marvis 完整方案：每个账号独立生成 QIMEI/uskey 指纹，4100404 风控按账号指数冷却且不被宿主重试放大，并提供安全检查与多账号验证工具。"
+    "en": "For learning, research, and personal use only. Marvis integration for magpie: per-account independent QIMEI/uskey fingerprints, 4100404 risk cooldown, diagnostics, and no telemetry.",
+    "zh": "仅供学习、研究与个人自用。面向 magpie 的 Marvis 完整方案：每账号独立 QIMEI/uskey 指纹、4100404 风控冷却与诊断；无遥测，详见 docs/PRIVACY.md。"
   }
 }

@@ -1,5 +1,24 @@
 # 更新记录
 
+## 0.3.1 — 2026-12-16
+
+### 品牌与文案统一：Marvis（学习用途）
+
+- 展示名称、包描述、注册表、面板标题、README 与文档中的旧厂商前缀统一移除，
+  改为 “Marvis”。
+- Provider 展示名改为 `Marvis（学习用途）`，`config` 钩子会把旧版默认展示名
+  迁移到新名称；用户自定义名称保持原样。
+- 所有用户文档、插件元数据、注册表摘要与 NOTICE 补充
+  **仅供学习、协议研究与个人技术验证** 的用途声明。
+- 新增 `docs/PRIVACY.md` 数据流与脱敏说明；脱敏清理文档/历史记录中的真实设备值与账号前缀，
+  `.gitignore` 排除运行态缓存与凭据。
+- `marvis-qimei-cache.json` 改用加盐 SHA-256 账号摘要键并自动迁移旧版明文 openid 缓存；
+  可选 Python 出票桥的日志与状态键也同步摘要化。
+- 默认学习用途首行兜底：`You are Marvis, an AI assistant for learning and research.`
+  （2026-12-16 本机单次请求返回 HTTP 200，正文 `OK`）。
+- 移除 `package.json` 的旧厂商关键词；保留 Windows 客户端实际路径与注册表键名中的
+  必要技术标识，否则会破坏本机导入与兼容。
+
 ## 0.3.0 — 2026-12-16
 
 ### 完整方案整合（非官方）
@@ -456,7 +475,7 @@ fuzz 结论：1MB bus_info、NUL 字节、路径穿越、中文、重复参数�
 
 ### 回归
 
-真实上游：`aa6e2ecff91f93c820465ef4300010b1ac0e`，同步版 652ms / 异步版 618ms，一致。
+真实上游（示例值已脱敏）：`<qimei36>`，同步版 652ms / 异步版 618ms，一致。
 
 ## 0.2.86 — 2026-12-14
 
@@ -510,7 +529,7 @@ node 和 bun 行为一致。已用固定向量验证（`e14c5daa5ab150d521c5d846
 | `qimei-client.mjs` | `qimei_generate.py` | 同一 MAC 向上游申请，返回同一个 qimei36 |
 
 **端到端实测**：同一个 MAC `02:00:00:8a:3f:19`，Python 与 JS 都拿到
-`aa6e2ecff91f93c820465ef4300010b1ac0e`。
+`<qimei36-已脱敏>`。
 
 ### 移植过程中踩到的三个坑
 
@@ -629,11 +648,11 @@ magpie 日志 gateway 失败 0 条 —— 一次 402 都没撞
 
 `callUpstream(payload, credOverride)` 多了第二个参数，只影响内部调用，对外签名不变。
 
-### 实测（生产 HK）
+### 实测（生产环境）
 
 ```
-主号 5A428647: quota used=100%, 0 可用 / 共 10,000,000
-次号 0322F658: quota used=0,   9,999,909 可用 / 共 10,000,000
+主号（已脱敏）: quota used=100%, 0 可用 / 共 10,000,000
+次号（已脱敏）: quota used=0,   9,999,909 可用 / 共 10,000,000
 
 改前: marvis/deepseek-v4.1-flash-1017 → 402（4 次全 402，从不换号）
 改后: 第 1 次 200 (1.6s，含换号开销)
@@ -730,7 +749,7 @@ A 回来      → real-owner（自动恢复）
 /devices    → real_owner 正确标注
 ```
 
-生产 HK 主号 `5A428647…` 绑真机值、次号 `0322F658…` 走随机，端到端 200 (1.1s)。
+生产环境主号（已脱敏）绑真机值、次号（已脱敏）走随机，端到端 200 (1.1s)。
 
 ## 0.2.79 — 2026-12-14
 
@@ -841,12 +860,12 @@ qemu 残留        仅「不需要 qemu」这类表述
 cd examples/uskey-service && python3 uskey_service.py
 # [uskey] listening on 127.0.0.1:4617  backend=python
 
-curl -X POST .../uskey -d '{"bus_info":"...originOpenID=5A428647...","guid":"..."}'
-# {"ok":true,"uskey":"CsDVDCER…","len":504,"qimei_source":"device:86:c6:..."}
+curl -X POST .../uskey -d '{"bus_info":"...originOpenID=<占位>","guid":"<占位>"}'
+# {"ok":true,"uskey":"<504字符占位>…","len":504,"qimei_source":"device:02:00:..."}
 
 cat qimei-devices.json
-# {"5A428647…":{"mac":"86:c6:c7:03:dc:20",
-#               "qimei36":"70379798762996ef1ef2cfba30001a41ac0e",
+# {"<账号摘要占位>":{"mac":"02:00:00:00:00:01",
+#               "qimei36":"0123456789abcdef012345673000deadbeef",
 #               "source":"generated"}}
 ```
 
@@ -964,7 +983,7 @@ if not openid:
 
 ### 改为原生实例名（不再走入口路由）
 
-2026-12-07 实测出腾讯的三个名字分别是什么，据此把主槽位换成真实实例名：
+2026-12-07 实测出上游的三个名字分别是什么，据此把主槽位换成真实实例名：
 
 | 传入 model | 返回体 model |
 |---|---|

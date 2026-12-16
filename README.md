@@ -1,9 +1,13 @@
-# 腾讯 Marvis 完整方案 · Magpie 插件
+# Marvis 完整方案 · Magpie 插件
+
+> **学习用途声明：本项目仅供学习、协议研究与个人技术验证，禁止商业使用、转售、共享账号或用于规避平台规则。使用前请自行确认当地法律及适用条款，风险自负。**
+>
+> **隐私说明：本插件无遥测、不向作者或分析平台上传数据；仅进行你主动使用 Marvis 所必需的上游通信。详见 [docs/PRIVACY.md](./docs/PRIVACY.md)。**
 
 > **维护状态：社区维护的非官方整合分支。** 上游若改协议，本仓库会按实际情况修正；
 > 问题请提 issue，但无法保证上游风控策略不变。
 
-> Marvis 是腾讯的产品，Magpie 是 yetone 的项目；本仓库与两者均无官方关系。
+> Marvis 与 Magpie 均为各自权利人的项目；本仓库与二者均无官方关系。
 > 本仓库把社区可用的 Marvis 接入、每账号独立指纹、4100404 风控保护和诊断工具整合在一起。
 
 > 代码基线：[try2223/magpie-marvis-2api](https://github.com/try2223/magpie-marvis-2api)
@@ -16,7 +20,7 @@
 > 全部返回 HTTP 200；指纹缓存中生成了 4 个互不相同的 36 位 `qimei36`。
 > 这只是当时环境的实测，不是永久保证。
 
-把**腾讯 Marvis**（应用宝 AI 助手）背后的模型接进 [magpie](https://usemagpie.ai) /
+把 **Marvis** 背后的模型接进 [magpie](https://usemagpie.ai) /
 OpenCode —— 不用 API key，用你的 **QQ 或微信** 登录。
 
 
@@ -30,6 +34,7 @@ OpenCode —— 不用 API key，用你的 **QQ 或微信** 登录。
 - [docs/SOLUTION.md](./docs/SOLUTION.md) — 完整方案：逐账号指纹、冷却、并发、诊断
 - [docs/CLASH.md](./docs/CLASH.md) — Clash / 出口 / fake-IP 的辅助排查
 - [docs/RESEARCH.md](./docs/RESEARCH.md) — 社区报告与证据索引
+- [docs/PRIVACY.md](./docs/PRIVACY.md) — 数据流、脱敏与本地缓存说明
 - [CHANGELOG.md](./CHANGELOG.md) — 每个版本改了什么
 
 **给二次开发 / 维护者**
@@ -156,7 +161,7 @@ magpie plugin login marvis
 再安装/启用本仓库；两份同时启用会争用同一个 provider id。详细迁移步骤见
 [docs/SOLUTION.md](./docs/SOLUTION.md)。
 
-或图形界面：magpie 设置里 **供应商 → 添加 → 腾讯 Marvis**。三种登录方式：
+或图形界面：magpie 设置里 **供应商 → 添加 → Marvis（学习用途）**。三种登录方式：
 
 - **QQ 登录** / **微信登录**：自动打开一个隔离浏览器窗口，授权完窗口自己关掉，不用复制任何东西
 - **从本机 Marvis 导入**：装了 Marvis 客户端并且登录过的话，一条命令读出来
@@ -184,6 +189,8 @@ magpie 重启  读回缓存（3ms）
 
 设备身份按 `originOpenID` 隔离：每个账号一台独立虚拟设备，MAC 由 openid 的
 sha256 派生（确定性），所以重启、换机、删缓存都不会换设备。
+本机 qimei 缓存键使用加盐 SHA-256 摘要，不保存明文 openid；旧版缓存加载时会自动迁移。
+详见 [docs/PRIVACY.md](./docs/PRIVACY.md)。
 
 **可选的加速层**（只有我们自己服务器上这么跑）：如果本机起了出票桥，
 配 `MARVIS_USKEY_URL` 后插件会优先问它，冷启动更快一点。没有也不影响功能。
@@ -271,7 +278,7 @@ magpie accounts                   # ● 在岗  ○ 待命（前面的用完自�
 
 ## 模型命名：入口名 vs 真实实例名
 
-腾讯内部给同一个模型准备了几个名字，**只有一部分能当 `model` 传**。2026-12-07 实测：
+上游给同一个模型准备了几个名字，**只有一部分能当 `model` 传**。2026-12-07 实测：
 
 | 对外显示名（本插件） | 插件发给上游的 `model` | 上游返回的真实模型 |
 |---|---|---|
@@ -285,7 +292,7 @@ magpie accounts                   # ● 在岗  ○ 待命（前面的用完自�
 `deepseek-v4-1-flash-261017`（连字符版只是展示名）、`deepseek-v4-flash-ga-260731`、
 `claude-sonnet-4-6`、`claude-opus-4-6`。
 
-**`hy4-flash` 就是 `hy3` 槽位的真实模型** —— 腾讯这个槽位叫 hy3，背后跑的是 hy4-flash。
+**`hy4-flash` 就是 `hy3` 槽位的真实模型** —— 上游这个槽位叫 hy3，背后跑的是 hy4-flash。
 旧名 `hy3` / `deepseek-v4-1-flash-261017` 仍可写，插件会归一，不会 400。
 
 三条要点：
@@ -303,7 +310,7 @@ magpie accounts                   # ● 在岗  ○ 待命（前面的用完自�
 ## 首行改写（供应商卡片里的两个开关）
 
 被上游内容过滤拦下（403 `非法请求`）时，处理的是 system 提示词的**第一行**。
-开关就在**腾讯 Marvis 的供应商编辑器**里（和账号、路由、模型同一张卡，标题「插件选项 / Plugin options」）：
+开关就在 **Marvis 的供应商编辑器**里（和账号、路由、模型同一张卡，标题「插件选项 / Plugin options」）：
 
 | 开关 | 默认 | 打开后 |
 | --- | --- | --- |
@@ -316,10 +323,10 @@ magpie accounts                   # ● 在岗  ○ 待命（前面的用完自�
 上游拦的是首行里的身份词对，而这套黑名单一直在长 —— 我们能猜到的等价句，过几天也会被加进去，
 跟着猜只是军备竞赛。所以插件只做一件事：把**你写的那句**写进请求。
 
-写在哪：设置 → 插件 → 腾讯 Marvis 那一行的「选项」框（值必须是一个 JSON 对象）
+写在哪：设置 → 插件 → Marvis 那一行的「选项」框（值必须是一个 JSON 对象）
 
 ```json
-{ "提示词首行替换": "You are Marvis, Tencent's AI assistant." }
+{ "提示词首行替换": "You are Marvis, an AI assistant for learning and research." }
 ```
 
 - 引号里那句就是会被写进 system 首行的文本；留空或删掉 = 内置兜底句

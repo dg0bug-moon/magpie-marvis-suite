@@ -1,0 +1,12 @@
+title = "magpie-marvis-suite gitleaks config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Public Marvis client protocol constants (vendor static keys, not user credentials)"
+paths = [
+  '''^src/context\.mjs$''',
+  '''^src/marvis/qimei-default\.json$''',
+  '''^examples/uskey-service/qimei_default\.json$''',
+]
