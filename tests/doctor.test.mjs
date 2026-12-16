@@ -11,10 +11,10 @@ import {
 } from "../scripts/marvis-doctor.mjs"
 
 test("isFakeIp 识别 Clash/TUN 的 198.18.0.0/15 假地址", () => {
-  assert.equal(isFakeIp("198.18.10.132"), true)
+  assert.equal(isFakeIp("198.18.1.2"), true)
   assert.equal(isFakeIp("198.19.255.254"), true)
   assert.equal(isFakeIp("198.17.10.132"), false)
-  assert.equal(isFakeIp("207.32.218.93"), false)
+  assert.equal(isFakeIp("203.0.113.10"), false)
   assert.equal(isFakeIp("not-an-ip"), false)
 })
 

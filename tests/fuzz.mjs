@@ -40,7 +40,7 @@ async function main() {
   }
 
   console.log("\n=== B. mintUskey 畸形输入 ===")
-  const qimeiOk = "ae4d11adae8bf584ed1aed8730001911ac06"
+  const qimeiOk = "0123456789abcdef012345673000deadbeef"
   const uskeyCases = [
     ["qimei36 太短", "abc", "model=m"],
     ["qimei36 非 hex", "z".repeat(36), "model=m"],

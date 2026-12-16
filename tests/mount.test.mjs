@@ -35,7 +35,7 @@ test("入口只导出一个函数（插件工厂）", () => {
 test("_internal 是对象，helper 不暴露成顶层函数导出", () => {
   assert.equal(typeof _internal, "object")
   assert.equal(_internal.PROVIDER, "marvis")
-  assert.equal(_internal.PROVIDER_NAME, "腾讯 Marvis TENCENT")
+  assert.equal(_internal.PROVIDER_NAME, "Marvis（学习用途）")
   assert.equal(typeof _internal.staticModels, "function")
   assert.equal(typeof _internal.providerModels, "function")
   assert.equal(_internal.BASE_V1, "https://yybadaccess.3g.qq.com/v1")
@@ -244,4 +244,24 @@ test("config() 已有 provider 时不重置用户配置", async () => {
   assert.equal(p.models["deepseek-v4.1-flash-1017"].name, "我的 V4.1 Flash")
   assert.equal(p.models["deepseek-v4.1-flash-1017"].id, "deepseek-v4.1-flash-1017")
   assert.equal(p.models["deepseek-v4.1-flash-1017"].apiId, "deepseek-v4.1-flash-external", "apiId 保留上游槽位名")
+})
+
+test("config() 把旧版默认展示名迁移为 Marvis（学习用途）", async () => {
+  const { MarvisAuthPlugin } = await import("../index.mjs")
+  const { LEGACY_PROVIDER_NAMES } = await import("../src/hooks/config.mjs")
+  const plugin = await MarvisAuthPlugin({})
+  for (const legacyName of LEGACY_PROVIDER_NAMES) {
+    const cfg = {
+      provider: {
+        marvis: {
+          name: legacyName,
+          npm: "@ai-sdk/openai-compatible",
+          api: "https://yybadaccess.3g.qq.com/v1",
+          models: [],
+        },
+      },
+    }
+    await plugin.config(cfg)
+    assert.equal(cfg.provider.marvis.name, "Marvis（学习用途）")
+  }
 })

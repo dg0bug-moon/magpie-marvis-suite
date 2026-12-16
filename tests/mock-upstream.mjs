@@ -64,7 +64,7 @@ createServer((req, res) => {
       default:
         // ok：用固定 key/iv 加密，客户端必然解不开（也算测解密失败）
         return send(200, mkEncryptedResponse(randomBytes(16), randomBytes(16),
-          "aa6e2ecff91f93c820465ef4300010b1ac0e"))
+          "0123456789abcdef012345673000deadbeef"))
     }
   })
 }).listen(PORT, "127.0.0.1", () => console.log("mock upstream on", PORT))
