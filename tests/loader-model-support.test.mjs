@@ -18,9 +18,13 @@
 
 import test from "node:test"
 import assert from "node:assert/strict"
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 
 import { loaderHook, DEFAULT_MODEL } from "../src/hooks/loader.mjs"
 import { DISPLAY_BY_SLOT, MODEL_ALIASES, UNAVAILABLE_MODEL_IDS } from "../src/context.mjs"
+import { createRiskGuard } from "../src/marvis/risk-guard.mjs"
 
 const CHAT_URL = "https://yybadaccess.3g.qq.com/v1/chat/completions"
 
@@ -33,6 +37,18 @@ const AUTH = Object.freeze({
     guid: "0".repeat(32),
     loginType: "1",
   },
+})
+
+const RISK_TMP = mkdtempSync(join(tmpdir(), "marvis-loader-risk-"))
+let riskFileSeq = 0
+
+function isolatedRiskGuard() {
+  riskFileSeq += 1
+  return createRiskGuard({ stateDir: join(RISK_TMP, `risk-${process.pid}-${riskFileSeq}`) })
+}
+
+process.on("exit", () => {
+  rmSync(RISK_TMP, { recursive: true, force: true })
 })
 
 /** 替换 globalThis.fetch 并记录调用；返回 { calls, restore } */
@@ -58,13 +74,14 @@ function stubFetch(handler) {
  * @param {object} [switches] provider 卡片上的开关（auth.options 的 key → 布尔）；
  *                            没给 = 插件默认（first_line_fallback 开、first_line_always 关）
  */
-async function loaderOf(options, switches) {
+async function loaderOf(options, switches, deps = {}, auth = AUTH) {
   const input = {
     magpie: {
       option: (_provider, key) => (switches && key in switches ? switches[key] : undefined),
     },
   }
-  const describe = await loaderHook(input, options)(async () => AUTH)
+  const riskGuard = deps.riskGuard ?? isolatedRiskGuard()
+  const describe = await loaderHook(input, options, { riskGuard })(async () => auth)
   assert.equal(typeof describe.fetch, "function", "loader 必须返回 fetch")
   return describe
 }
@@ -285,17 +302,60 @@ test("发给上游的 UA 必须是 Marvis agent 自己的那个（三形状都�
   }
 })
 
-test("4100404 风控 → 429 risk_blocked（不能是 5xx，否则宿主会冷却整个 provider）", async () => {
+test("4100404 风控 → 400 risk_blocked，当前账号进入冷却；冷却期内不再出网", async () => {
   const s = stubFetch(() => upstreamError(403, { code: 4100404, msg: "客户端通用错误:请求被风控拦截" }))
   try {
+    const loader = await loaderOf()
     const req = requestFor("deepseek-v4.1-flash-1017")
-    const res = await (await loaderOf()).fetch(req.url, req.init)
-    assert.equal(res.status, 429, "必须是 4xx：5xx 会让宿主把整个 provider 冷却，连累同 provider 的其它账号")
+    const res = await loader.fetch(req.url, req.init)
+    assert.equal(res.status, 400, "必须是不可重试的 4xx，避免宿主重试或自动换号放大请求")
     const out = await res.json()
     assert.equal(out.error.code, "risk_blocked")
-    assert.match(out.error.message, /设备指纹|出口/, "要说清是按设备/出口判的")
-    assert.match(out.error.message, /换账号无效/, "否则用户只会不停地换号")
+    assert.match(out.error.message, /本地冷却/, "要说清当前账号进入本地冷却")
+    assert.match(out.error.message, /不可重试/, "要明确不会触发宿主重试")
+    assert.match(out.error.message, /独立指纹/, "要说明多账号指纹与本账号冷却的关系")
     assert.doesNotMatch(out.error.message, /uskey 用完了/, "我们每次现签 uskey，不会用完")
+    assert.equal(s.calls.length, 1)
+
+    const second = await loader.fetch(req.url, req.init)
+    assert.equal(second.status, 400)
+    assert.equal((await second.json()).error.code, "risk_cooling")
+    assert.equal(s.calls.length, 1, "冷却期内不能再次访问上游")
+  } finally {
+    s.restore()
+  }
+})
+
+test("4100404 只冷却当前账号，另一个独立指纹账号仍可正常请求", async () => {
+  let calls = 0
+  const s = stubFetch(() => {
+    calls += 1
+    return calls === 1
+      ? upstreamError(403, { code: 4100404, msg: "客户端通用错误:请求被风控拦截" })
+      : upstreamOk()
+  })
+  try {
+    const riskGuard = isolatedRiskGuard()
+    const loaderA = await loaderOf(undefined, undefined, { riskGuard })
+    const authB = {
+      ...AUTH,
+      uid: "abcdef0123456789abcdef0123456789",
+      metadata: {
+        ...AUTH.metadata,
+        openid: "11223344556677889900aabbccddeeff",
+        guid: "1".repeat(32),
+      },
+    }
+    const loaderB = await loaderOf(undefined, undefined, { riskGuard }, authB)
+    const req = requestFor("deepseek-v4.1-flash-1017")
+
+    const blocked = await loaderA.fetch(req.url, req.init)
+    assert.equal(blocked.status, 400)
+    assert.equal((await blocked.json()).error.code, "risk_blocked")
+
+    const ok = await loaderB.fetch(req.url, req.init)
+    assert.equal(ok.status, 200)
+    assert.equal(calls, 2, "另一个账号不能被当前账号的冷却连坐")
   } finally {
     s.restore()
   }
