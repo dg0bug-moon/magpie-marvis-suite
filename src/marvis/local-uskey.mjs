@@ -159,8 +159,8 @@ export function mintUskey(qimei36, busInfo, opts = {}) {
 
 // ---------- 自检：固定输入，应与 Python 完全一致 ----------
 export function selftest() {
-  const qimei = "ae4d11adae8bf584ed1aed8730001911ac06";
-  const busInfo = "marvisAgentTag=main&marvisConversationID=11111111-1111-1111-1111-111111111111&marvisResponseID=chatcmpl-22222222-2222-2222-2222-222222222222&marvisScene=agent_chat&model=main-auto&nonce=33333333-3333-3333-3333-333333333333&originOpenID=5A428647C87D7ADC9DF0DC7E192CF0C1";
+  const qimei = "0123456789abcdef012345673000deadbeef";
+  const busInfo = "marvisAgentTag=main&marvisConversationID=11111111-1111-1111-1111-111111111111&marvisResponseID=chatcmpl-22222222-2222-2222-2222-222222222222&marvisScene=agent_chat&model=main-auto&nonce=33333333-3333-3333-3333-333333333333&originOpenID=00000000000000000000000000000000";
   const dev18 = Buffer.from("00112233445566778899aabbccddeeff0011", "hex");
   const rnd8 = Buffer.from("0102030405060708", "hex");
   const blob = Buffer.from("179492450109739ef1cc1bc86f3100", "hex").subarray(0, 15);

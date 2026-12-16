@@ -13,11 +13,10 @@
 // ⚠ `qimei36` 取不到真值时返回空串，由调用方整个不发该字段 ——
 //   这个字段上游要求与设备一致，不适合用占位值冒充。
 
-import { randomBytes } from "node:crypto"
+import { createHash, randomBytes } from "node:crypto"
 import { fetchPair } from "./uskey-service.mjs"
 import { mintUskey } from "./local-uskey.mjs"
 import { generateQimei } from "./qimei-client.mjs"
-import { createHash } from "node:crypto"
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { existsSync } from "node:fs"
@@ -39,6 +38,11 @@ const APP_VERSION = "1.60.3300.408"
 
 /** uskey 的字节长度 */
 export const USKEY_BYTES = 376
+
+/** 缓存键只保存 openid 的加盐 SHA-256，不把账号标识明文落盘 */
+export function qimeiCacheKey(openid) {
+  return "sha256:" + createHash("sha256").update("marvis-qimei-cache:" + String(openid)).digest("hex")
+}
 
 /** @type {{ getUskey: Function, getQimei: Function } | null} */
 let beacon = null
@@ -143,16 +147,17 @@ export function fingerprintHint() {
  */
 export async function pairOf(busInfo, guid = "") {
   const openid = openidOfBusInfo(busInfo)
+  const cacheKey = openid ? qimeiCacheKey(openid) : ""
   // ① 本地签：qimei36 每账号固定，缓存过就直接算，省掉一次 HTTP 往返
   if (busInfo && openid) {
-    const cached = qimeiCache.get(openid)
+    const cached = qimeiCache.get(cacheKey)
     if (cached) {
       try {
         const uskey = mintUskey(cached, busInfo)
         if (uskey) return { uskey, qimei36: cached }
       } catch {
         // 签不出来（长度不对等）就作废缓存，落回服务端
-        qimeiCache.delete(openid)
+        qimeiCache.delete(cacheKey)
       }
     }
   }
@@ -161,7 +166,7 @@ export async function pairOf(busInfo, guid = "") {
     const p = await fetchPair(busInfo, guid)
     if (p.uskey) {
       if (openid && p.qimei36) {
-        qimeiCache.set(openid, p.qimei36)
+        qimeiCache.set(cacheKey, p.qimei36)
         saveQimeiCache()
       }
       return p
@@ -180,7 +185,7 @@ export async function pairOf(busInfo, guid = "") {
         const { qimei36 } = await generateQimei(macForOpenid(openid), cfg)
         const uskey = mintUskey(qimei36, busInfo)
         if (uskey) {
-          qimeiCache.set(openid, qimei36)
+          qimeiCache.set(cacheKey, qimei36)
           saveQimeiCache()
           return { uskey, qimei36 }
         }
@@ -200,7 +205,7 @@ export async function pairOf(busInfo, guid = "") {
   return { uskey: "", qimei36: "" }
 }
 
-/** qimei36 按 openid 缓存 —— 同一个账号的设备指纹不会变 */
+/** qimei36 按 openid 摘要缓存 —— 同一个账号的设备指纹不会变，磁盘不保存明文 openid */
 const qimeiCache = new Map()
 
 /**
@@ -214,25 +219,40 @@ function qimeiCacheFile() {
   return join(dir, "marvis-qimei-cache.json")
 }
 
+/** node --test 默认不读写真实用户目录；显式 MAGPIE_CONFIG 的隔离测试除外 */
+function cacheIsolatedByTest() {
+  return Boolean(process.env.NODE_TEST_CONTEXT) && !process.env.MAGPIE_CONFIG
+}
+
 /** 启动时读回缓存；文件不存在或坏了就当空，不影响请求 */
 function loadQimeiCache() {
+  if (cacheIsolatedByTest()) return
+  let migrated = false
   try {
     const data = JSON.parse(readFileSync(qimeiCacheFile(), "utf8"))
-    for (const [openid, rec] of Object.entries(data)) {
+    for (const [key, rec] of Object.entries(data)) {
       const q = rec && typeof rec === "object" ? rec.qimei36 : rec
-      if (typeof q === "string" && /^[0-9a-f]{36}$/i.test(q)) qimeiCache.set(openid, q)
+      if (typeof q !== "string" || !/^[0-9a-f]{36}$/i.test(q)) continue
+      if (/^sha256:[0-9a-f]{64}$/.test(key)) {
+        qimeiCache.set(key, q)
+      } else {
+        qimeiCache.set(qimeiCacheKey(key), q)
+        migrated = true
+      }
     }
   } catch {
     /* 没有缓存文件是正常情况 */
   }
+  if (migrated) saveQimeiCache()
 }
 
 /** 写回磁盘；失败静默（只读挂载 / 没权限时不该让请求挂掉） */
 function saveQimeiCache() {
+  if (cacheIsolatedByTest()) return
   try {
     const data = {}
-    for (const [openid, q] of qimeiCache) {
-      data[openid] = { qimei36: q, at: new Date().toISOString() }
+    for (const [cacheKey, q] of qimeiCache) {
+      data[cacheKey] = { qimei36: q, at: new Date().toISOString() }
     }
     const file = qimeiCacheFile()
     mkdirSync(dirname(file), { recursive: true })
