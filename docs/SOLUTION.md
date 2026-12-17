@@ -61,11 +61,15 @@
 
 ### 2.3 默认并发
 
-- `src/auth.mjs` 和 `package.json` 的 `maxConcurrency` 都设为 `1`；
-- 建议安装后显式确认：
+- `src/auth.mjs` 和 `package.json` 的 `maxConcurrency` 都设为 `2`：**每个账号**最多同时
+  处理 2 个请求；
+- `provider at-once` 是**账号池**设置，不是插件默认值。`at-once=1` 会只使用第一个账号，
+  其余账号进入 reserve 并表现为排队；
+- 4 个账号建议显式设为 4（更多账号用 `default`/`off`）：
 
 ```bash
-magpie provider at-once marvis 1
+magpie provider at-once marvis 4
+magpie provider account-concurrency marvis
 ```
 
 ## 3. 辅助工具
@@ -123,8 +127,8 @@ magpie plugin off '<旧插件名>'
 # 3. 安装本仓库（GitHub 直装，不依赖 npm）
 magpie plugin add 'github:dg0bug-moon/magpie-marvis-suite'
 
-# 4. 确保并发为 1，并暴露需要的两个模型
-magpie provider at-once marvis 1
+# 4. 让 4 个账号参与并发，并暴露需要的两个模型
+magpie provider at-once marvis 4
 magpie provider models marvis +deepseek-v4.1-flash-1017 +deepseek-v4.1-flash-1017-antidowngrade
 
 # 5. 登录/保留现有账号；同一 provider 的账号通常可继续使用

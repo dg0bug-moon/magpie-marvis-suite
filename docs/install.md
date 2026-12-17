@@ -47,7 +47,8 @@ magpie plugin list
 安装后建议确认并发和模型：
 
 ```bash
-magpie provider at-once marvis 1
+magpie provider at-once marvis 4
+magpie provider account-concurrency marvis
 magpie provider models marvis +deepseek-v4.1-flash-1017 +deepseek-v4.1-flash-1017-antidowngrade
 ```
 

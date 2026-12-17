@@ -42,5 +42,5 @@ scutil --proxy 2>/dev/null || true
 ```
 
 Magpie 网关默认位于 `http://127.0.0.1:3425`。排查时请以实际 `magpie status`
-和 `magpie provider at-once marvis 1` 的结果为准，不要同时启用两个注册 `marvis`
+和 `magpie provider at-once marvis` 的结果为准，不要同时启用两个注册 `marvis`
 provider 的插件。
