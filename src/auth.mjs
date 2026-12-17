@@ -2,7 +2,7 @@
 //
 // 数据字段（不是钩子，但决定 UI）：
 //   icon           两处必须一致：这里 + package.json 的 magpie.icon
-//   maxConcurrency 风控期按账号串行，避免并发请求放大 4100404
+//   maxConcurrency 每个账号最多同时处理 2 个请求；账号池并发由 provider at-once 控制
 //   refreshLead    距到期多久开始调 refresh（token 30 天，提前 1 天）
 
 import { PROVIDER, ICON, REFRESH_LEAD_MS, PLUGIN_OPTIONS } from "./context.mjs"
@@ -15,7 +15,7 @@ export function authHooks(input, options = {}) {
   return {
     provider: PROVIDER,
     icon: ICON,
-    maxConcurrency: 1,
+    maxConcurrency: 2,
     refreshLead: REFRESH_LEAD_MS,
     methods: methods(),
     // provider 卡片里的开关（magpie 渲染成 Off/On，用户在编辑器里点一下即生效）
