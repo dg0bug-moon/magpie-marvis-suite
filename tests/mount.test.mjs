@@ -54,7 +54,7 @@ test("六个钩子齐全", async () => {
   assert.equal(typeof plugin.provider.models, "function")
   assert.equal(plugin.provider.id, _internal.PROVIDER)
   assert.ok(plugin.auth.icon?.startsWith("data:image/"), "图标必须内嵌（外部 URL 在 git 源下不渲染）")
-  assert.ok(Number.isInteger(plugin.auth.maxConcurrency) && plugin.auth.maxConcurrency >= 1)
+  assert.equal(plugin.auth.maxConcurrency, 2, "每个账号默认允许 2 个并发请求")
 })
 
 test("config() 未登录也声明了模型，且 modalities 是数组、tool_call 有下划线", async () => {
