@@ -65,8 +65,8 @@ magpie plugin add 'github:dg0bug-moon/magpie-marvis-suite'
 #    插件内建纯 JS 实现，装完就能用。
 #    第一次请求会向上游申请 qimei36（约 600ms），之后 1ms，并落盘缓存。
 
-# ④ 默认并发设为 1，暴露两个常用模型，再登录/检查账号
-magpie provider at-once marvis 1
+# ④ 允许账号池并发（4 个账号用 4；账号更多时用 default/off）
+magpie provider at-once marvis 4
 magpie provider models marvis +deepseek-v4.1-flash-1017 +deepseek-v4.1-flash-1017-antidowngrade
 magpie plugin login marvis
 
@@ -85,7 +85,7 @@ node scripts/marvis-doctor.mjs
 | **额度** | 一个号每天 1000 万**计费** token（缓存免费 + 输入输出五折，实际能跑 2000 万～5000 万+） |
 | **多账号隔离** | 每个账号按 `originOpenID` 独立生成 `qimei36` 和 `uskey`，不共用设备指纹 |
 | **风控保护** | `4100404` 映射为不可重试的 HTTP 400，并按账号进入 5→10→…→60 分钟本地冷却 |
-| **并发默认** | provider/插件默认并发 `1`，避免突发请求放大风控 |
+| **并发默认** | 每账号默认 2 个并发请求；账号池同时使用几个账号由 `provider at-once` 控制 |
 | **流式** | ✅ SSE 逐 token |
 | **思考** | ✅ `reasoning_content` 可见 |
 | **工具调用** | ✅ 完整 function calling |
@@ -252,8 +252,9 @@ magpie accounts                   # ● 在岗  ○ 待命（前面的用完自�
 - **非官方**：Marvis 随时可能改协议。改了就提 issue。
 - **不保证绕过风控**：独立指纹能降低“同设备多号”连坐概率，但上游可能按来源、出口或新策略拦截；
   2026-12-01 社区甚至有来源级拦截的报告。不要连续高频重试，恢复时间没有官方承诺。
-- **建议默认并发 1**：插件 `maxConcurrency` 已设为 1；安装后可用
-  `magpie provider at-once marvis 1` 再确认。不要用突发并发压测账号。
+- **并发不是插件单值**：插件的 `maxConcurrency` 是**每账号**并发（默认 2）；
+  `magpie provider at-once marvis 4` 才决定 4 个账号同时接请求。若只看到第一个账号跑，
+  先检查 `magpie provider at-once marvis` 是否仍是 `1`。
 - **登录态 30 天**：`refresh` 会**成对轮换** token，旧的立刻失效。插件已经串行化了刷新
   （同账号同时只允许一次），但如果你在 Marvis 客户端里也登录同一个号，两边会互相打掉。
 - **跨平台**：出票服务在 Linux 上可用纯 Python 实现（见上节，不需要 qemu）；「从本机 Marvis 导入」这条登录路仅在 Windows 可用。

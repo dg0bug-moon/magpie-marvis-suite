@@ -18,7 +18,7 @@
 - 本仓库修改（见 `CHANGELOG.md` 的 `0.3.0`）：
   - 新增按账号持久化的 4100404 风控冷却 `src/marvis/risk-guard.mjs`；
   - 把 4100404 从可重试的 429 改为不可重试的 400，并增加冷却期本地拒绝；
-  - 默认并发从 2 调整为 1；
+  - 每个账号默认并发设为 2；账号池并发由 Magpie 的 `provider at-once` 独立控制；
   - 新增 `scripts/marvis-doctor.mjs` 和完整方案/研究/Clash 文档；
   - 将包名改为 `magpie-marvis-suite`，并补全本 NOTICE、THIRD-PARTY 与许可证文本。
 

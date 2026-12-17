@@ -141,7 +141,7 @@ journalctl -u magpie -n 50 --no-pager | grep -i "marvis\|qimei"
 这是上游风控。先停止请求，不要让宿主自动换号重试。依次确认：
 
 1. 是否只启用了一套注册 `marvis` provider 的插件（`magpie plugin list`）
-2. 并发是否明确设为 1（`magpie provider at-once marvis 1`）
+2. 账号池是否允许并发（4 个账号用 `magpie provider at-once marvis 4`，账号更多用 `default`/`off`）
 3. 在仓库目录运行 `node scripts/marvis-doctor.mjs`，查看冷却账号和指纹缓存
 4. 插件会按账号写入 5 分钟起步的本地冷却；冷却期内不要继续试
 5. 若多个独立账号同时风控，先停下来检查出口 IP / 代理 / Clash 和上游变化
