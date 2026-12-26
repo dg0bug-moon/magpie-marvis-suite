@@ -15,27 +15,24 @@
    每次请求都要用当前请求的上下文重新签名。
 3. **4100404 被宿主放大**：上游返回 `403 {"code":4100404}` 时，如果插件把它包装成可重试的
    429/503，Magpie 会在同一账号上重试并尝试其它账号，短时间内把一次风控放大成大量请求。
-4. **排查手段分散**：账号、模型、指纹缓存、冷却状态、出口/Clash 需要分开检查。
+4. **排查手段分散**：账号、模型、固定/每请求指纹、冷却状态、出口/Clash 需要分开检查。
 
 主实现集中在 Magpie 插件；辅助脚本和文档只负责诊断与操作建议，不修改 Clash 或系统配置。
 
 ## 2. Magpie 主插件
 
-### 2.1 每账号独立设备指纹
+### 2.1 指纹轮换与固定设备
 
-- 以 `originOpenID` 作为账号隔离键；
-- 由 `sha256("marvis-local-mac:" + originOpenID)` 派生固定单播 MAC，向 QIMEI 接口申请 `qimei36`
-  并按账号写入磁盘缓存；
-- 每次请求都生成新的 `bus_info` / `nonce`，在本地用当前账号的 `qimei36` 和这次 `bus_info`
-  现场签 `uskey`；
-- `bus_info.model` 与请求体 `model` 强制一致，避免因为模型名不一致触发 4100404。
+2026-12-23 起上游要求 qimei36「刚申请就要用上」：同一枚自行申请的 qimei 复用 1~2 次后
+就会返回 4100404。当前实现：
 
-默认不需要 Python、curl、DLL 或外部出票服务。相关缓存：
+- 若 `$MAGPIE_CONFIG/marvis-qimei36.json` 配置了全局或账号级 `qimei36`，优先使用固定值；
+- 否则每次请求随机单播 MAC → 向 QIMEI 接口申请新 `qimei36` → 用本次 `bus_info` 现签 504 字符 `uskey`；
+- 每次请求都生成新的 `bus_info` / `nonce`，`bus_info.model` 与请求体 `model` 强制一致；
+- 显式配置 `MARVIS_USKEY_URL` 时，才把外部出票桥作为兜底。
 
-- `$MAGPIE_CONFIG/marvis-qimei-cache.json`（未设置时通常是 `~/.config/magpie/marvis-qimei-cache.json`）。
-  缓存键使用 openid 的加盐 SHA-256 摘要，不保存明文 openid；旧缓存会自动迁移。
-
-缓存按账号懒生成：某个账号第一次发请求时会向上游申请自己的 `qimei36`，之后命中缓存。
+固定文件 `marvis-qimei36.json` 支持 `qimei36`（全局）和 `byOpenid`（账号级覆盖）。
+旧的 `marvis-qimei-cache.json` 只为迁移与隐私测试保留，不再参与请求指纹。
 
 ### 2.2 4100404 风控保护
 
@@ -86,7 +83,8 @@ node scripts/marvis-doctor.mjs
 
 - Magpie 网关上的 Marvis 账号数量与启用状态；
 - 已暴露的 `marvis/*` 模型；
-- `marvis-qimei-cache.json` 中合法、重复的 36 位 `qimei36` 数量（不打印指纹值）；
+- `marvis-qimei36.json` 的固定配置是否存在、是否含非法值（不打印指纹值）；
+- 旧 `marvis-qimei-cache.json` 仅作迁移兼容统计；
 - `marvis-risk/` 中当前处于冷却的账号数量。
 
 可选参数：
@@ -151,8 +149,8 @@ magpie accounts add marvis
 magpie accounts
 ```
 
-插件会按 `originOpenID` 给每个账号生成自己的 `qimei36`。在当前实现下，
-首次请求某个账号时才会生成该账号的缓存；在多账号初次验证前，缓存数量少于账号数量是正常现象。
+默认不落盘缓存设备：每个请求现申请新 qimei36；如果配置了固定文件，则按账号级覆盖 > 全局值使用。
+固定设备不要在多个账号间快速切换或跨机器共用。
 
 ## 5. 验证手段与退出码
 
@@ -208,14 +206,13 @@ curl -sS --max-time 90 \
   使用前请自行确认服务条款、当地法律和账号风险。
 - **不保证恢复时间**：社区报告过“几小时自行恢复”“24 小时起步、再次触发更长”等不同经验，
   但没有官方 SLA；不要用于高频轰炸或无上限测试。
-- **每个账号的独立指纹按需生成**：截至 2026-12-16 的实测，4 个账号分别生成 4 个不同的
-  36 位 `qimei36`，并通过逐账号单次请求得到 HTTP 200；该次实测只覆盖
-  `deepseek-v4.1-flash-1017`，其它模型（含 `-antidowngrade`）未全部逐个压测。
+- **指纹轮换不是永久绕过**：2026-12-23 后自行申请的 qimei36 复用 1~2 次就会被 4100404；
+  固定官方设备值可复用，但跨账号快速切换仍可能触发设备级风控。
 - **不要保存或分享凭据**：本仓库不包含任何 token、cookie、账号或本机缓存文件。
 
-## 8. 可复现验证记录（截至 2026-12-16）
+## 8. 可复现验证记录（截至 2026-12-26）
 
-- 4 个 Marvis 账号逐个通过 `X-Magpie-Account` 固定请求；
-- 每次请求只发一次，没有自动重试；4 个账号均返回 HTTP 200 和可见内容；
-- `marvis-qimei-cache.json` 有 4 条记录，4 个不同的 36 位 `qimei36`；
+- 新版协议下 `deepseek-v4.1-flash-1017` 单账号单请求返回 HTTP 200；
+- 旧模型 ID 仍可调用，`bus_info.model` 与请求体保持一致；
+- 固定 qimei36 与每请求新 qimei36 两条路径均有离线单测；
 - 单测与合规检查的结果以仓库根目录 `node --test`、`node scripts/check.mjs` 为准。

@@ -19,8 +19,10 @@ __pycache__/
 .env
 .env.*
 marvis-qimei-cache.json
+marvis-qimei36.json
 qimei-devices.json
 marvis-risk/
+.codegraph/
 config.json
 plugin-auth.json
 plugin-providers.json

@@ -202,6 +202,17 @@ export const PLUGIN_OPTIONS = Object.freeze([
       zh: "之后每个请求的 system 首行都会被换掉，包括本来能正常通过的那些。",
     },
   }),
+  Object.freeze({
+    key: "qimei_fresh",
+    label: "Use a new QIMEI36 on every request (override fixed device)",
+    labels: { zh: "每请求新 QIMEI36（覆盖固定值）" },
+    default: false,
+    placement: "top",
+    confirm: "This ignores the fixed qimei36 in marvis-qimei36.json and requests a new one on every request.",
+    confirms: {
+      zh: "开启后会忽略 marvis-qimei36.json 里的固定值，每个请求都现申请新 qimei36；未配置固定值时本来就是每请求新申请。",
+    },
+  }),
 ])
 
 /**

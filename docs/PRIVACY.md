@@ -13,7 +13,7 @@
 | 对话/补全 | `https://yybadaccess.3g.qq.com/v1/chat/completions` | 你的对话消息、模型名、登录令牌、`openid`、`guid`、`qimei36`、`uskey` 等协议必需字段 | 你通过 Magpie 发起 Marvis 请求时 |
 | 业务接口 | `https://yybadaccess.3g.qq.com/v3/*`（钱包、资料、续期） | 登录态、账号标识与业务所需字段 | 读取额度、刷新令牌等正常使用 |
 | OAuth 登录 | `open.weixin.qq.com` / `graph.qq.com` / `yybadaccess.3g.qq.com` | 授权码、`state`、`guid` 等登录必需字段 | 仅在用户主动登录时由浏览器发起 |
-| QIMEI 设备申请 | `https://snowflake.qq.com/ola/v2`（配置在 `src/marvis/qimei-default.json`） | 按账号派生的合成设备资料与 MAC；上游返回 `qimei36` | 仅当该账号尚无本机缓存且未配置外部出票桥 |
+| QIMEI 设备申请 | `https://snowflake.qq.com/ola/v2`（配置在 `src/marvis/qimei-default.json`） | 随机单播 MAC 与合成设备资料；上游返回 `qimei36` | 未配置固定 qimei36 时，每个请求现申请一次 |
 | 可选出票桥 | `MARVIS_USKEY_URL` 显式配置的地址 | `bus_info`、`guid` | **仅当用户显式设置 `MARVIS_USKEY_URL`**；默认不请求 localhost 出票桥 |
 | 远程图片归一化 | 消息中用户自己提供的图片 URL | 下载图片以转为 data URI；下载请求不携带 Marvis 鉴权头，并做 SSRF 校验 | 仅当消息含远程图片 URL |
 | 诊断脚本 | `http://127.0.0.1:3425`（可用 `--gateway` 改） | 本地只读账号/模型查询；`--smoke` 时发送固定文本 `只回复 OK` | 用户运行 `scripts/marvis-doctor.mjs` 时 |
@@ -28,10 +28,12 @@
 
 ## 2. 本机保存的数据
 
-- **qimei 缓存**：`${MAGPIE_CONFIG:-~/.config/magpie}/marvis-qimei-cache.json`
+- **固定 qimei36 配置**：`${MAGPIE_CONFIG:-~/.config/magpie}/marvis-qimei36.json`
+  - 可保存全局 `qimei36` 与 `byOpenid` 账号级覆盖，文件权限 `0600`；
+  - 留空或不存在时，插件每个请求现申请新 qimei36，不落盘缓存设备。
+- **旧 qimei 缓存（仅迁移兼容）**：`${MAGPIE_CONFIG:-~/.config/magpie}/marvis-qimei-cache.json`
   - 新格式的键为 `sha256:<openid 摘要>`，不保存明文 `openid`；
-  - 值仅包含该账号的 `qimei36` 与更新时间，文件权限 `0600`；
-  - 0.3.1 起首次加载旧缓存时会自动迁移为摘要键并重写，不再保留明文 openid 键。
+  - 0.3.3 起不再参与请求指纹，只保留旧缓存迁移与隐私回归测试。
 - **风控冷却**：`${MAGPIE_CONFIG:-~/.config/magpie}/marvis-risk/<账号摘要>.json`
   - 每个账号独立文件，只保存摘要键、冷却时间和计数，不保存明文 openid；
   - 文件权限 `0600`。
@@ -58,7 +60,7 @@
 - 测试只使用合成 `openid`/GUID/token/设备值；真实端到端测试仅在用户显式设置
   `MARVIS_TOKEN` 等环境变量时运行，凭据不落在仓库中；
 - `.gitignore` 排除了 `.env`、`plugin-auth.json`、`plugin-providers.json`、
-  `providers.json`、`logins.json`、`marvis-qimei-cache.json`、`qimei-devices.json`、
+  `providers.json`、`logins.json`、`marvis-qimei36.json`、`marvis-qimei-cache.json`、`qimei-devices.json`、
   `marvis-risk/`、`config.json`、`native/`、`*.pem`、`*.key` 等运行态文件；
 - 仓库中保留的以下字符串**不是个人数据**：
   - 上游协议公开常量/应用标识（如 OAuth appid、客户端 UA、QIMEI 公钥与协议配置）；
@@ -87,13 +89,14 @@ gitleaks detect --no-git --source . --config .gitleaks.toml --redact
 # 查看当前插件状态
 magpie plugin list
 
-# 可选：停用插件后删除本插件的本地缓存/冷却（不会删除 Magpie 的账号登录文件）
+# 可选：停用插件后删除本插件的本地配置/冷却（不会删除 Magpie 的账号登录文件）
+rm -f "${MAGPIE_CONFIG:-$HOME/.config/magpie}/marvis-qimei36.json"
 rm -f "${MAGPIE_CONFIG:-$HOME/.config/magpie}/marvis-qimei-cache.json"
 rm -rf "${MAGPIE_CONFIG:-$HOME/.config/magpie}/marvis-risk"
 ```
 
-删除 `qimei36` 缓存后，插件会在下一次请求按同一账号的摘要重新生成；这不会上传任何
-历史对话或账号列表，只会执行一次正常的 QIMEI 设备申请。若怀疑凭据泄露，请到上游
+删除固定 `qimei36` 后，插件会在下一次请求现申请一枚新值；这不会上传任何
+历史对话或账号列表，只会执行正常的 QIMEI 设备申请。若怀疑凭据泄露，请到上游
 客户端退出/撤销登录并重新登录；不要只依赖删除本地缓存。
 
 ## 5. 边界

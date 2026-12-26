@@ -8,7 +8,7 @@
 > 问题请提 issue，但无法保证上游风控策略不变。
 
 > Marvis 与 Magpie 均为各自权利人的项目；本仓库与二者均无官方关系。
-> 本仓库把社区可用的 Marvis 接入、每账号独立指纹、4100404 风控保护和诊断工具整合在一起。
+> 本仓库把社区可用的 Marvis 接入、每请求现签指纹、4100404 风控保护和诊断工具整合在一起。
 
 > 代码基线：[try2223/magpie-marvis-2api](https://github.com/try2223/magpie-marvis-2api)
 > `0.2.98`（MIT，提交 `04da5db`）；其上溯到
@@ -16,8 +16,8 @@
 > 完整引用、借鉴说明与许可证正文见 [NOTICE.md](./NOTICE.md)、[THIRD-PARTY.md](./THIRD-PARTY.md)
 > 与 [LICENSES/](./LICENSES/README.md)。
 
-> 2026-12-16 本机实测：Magpie `0.1.6632`，4 个账号逐个通过 `X-Magpie-Account` 固定请求，
-> 全部返回 HTTP 200；指纹缓存中生成了 4 个互不相同的 36 位 `qimei36`。
+> 2026-12-26 实测：上游新规下同一枚自行申请的 `qimei36` 复用 1~2 次就会 4100404；
+> 插件改为默认每请求新申请，或读取用户配置的固定 qimei36。旧版“每账号缓存一枚”的结论已废止。
 > 这只是当时环境的实测，不是永久保证。
 
 把 **Marvis** 背后的模型接进 [magpie](https://usemagpie.ai) /
@@ -31,7 +31,7 @@ OpenCode —— 不用 API key，用你的 **QQ 或微信** 登录。
 
 - [DEPLOY-WITH-AI.md](./DEPLOY-WITH-AI.md) — 把 zip 丢给 AI 就能装好（推荐）
 - [docs/install.md](./docs/install.md) — 手动安装的完整步骤
-- [docs/SOLUTION.md](./docs/SOLUTION.md) — 完整方案：逐账号指纹、冷却、并发、诊断
+- [docs/SOLUTION.md](./docs/SOLUTION.md) — 完整方案：指纹轮换、冷却、并发、诊断
 - [docs/CLASH.md](./docs/CLASH.md) — Clash / 出口 / fake-IP 的辅助排查
 - [docs/RESEARCH.md](./docs/RESEARCH.md) — 社区报告与证据索引
 - [docs/PRIVACY.md](./docs/PRIVACY.md) — 数据流、脱敏与本地缓存说明
@@ -61,9 +61,9 @@ magpie plugin list
 # ② 从 GitHub 安装本仓库
 magpie plugin add 'github:dg0bug-moon/magpie-marvis-suite'
 
-# ③ 出票：**不需要任何配置**
-#    插件内建纯 JS 实现，装完就能用。
-#    第一次请求会向上游申请 qimei36（约 600ms），之后 1ms，并落盘缓存。
+# ③ 出票：**默认不需要任何配置**
+#    插件内建纯 JS 实现；默认每请求现申请新 qimei36 并现签 uskey。
+#    如需固定设备，可把官方客户端那枚写入 ~/.config/magpie/marvis-qimei36.json。
 
 # ④ 允许账号池并发（4 个账号用 4；账号更多时用 default/off）
 magpie provider at-once marvis 4
@@ -83,7 +83,7 @@ node scripts/marvis-doctor.mjs
 |---|---|
 | **模型** | DeepSeek V4.1 Flash（主路由 + 防降级路由，**两条都能识图**）、DeepSeek V4 Flash、hy4-flash、HY-Vision 2.0 instruct —— **共 5 个对外模型**（Claude/GPT 槽位在免费号上无权限，已在 0.2.70 屏蔽） |
 | **额度** | 一个号每天 1000 万**计费** token（缓存免费 + 输入输出五折，实际能跑 2000 万～5000 万+） |
-| **多账号隔离** | 每个账号按 `originOpenID` 独立生成 `qimei36` 和 `uskey`，不共用设备指纹 |
+| **指纹策略** | 默认每请求现申请新 `qimei36` 并现签 `uskey`；支持账号级/全局固定 `qimei36`，风险冷却按账号隔离 |
 | **风控保护** | `4100404` 映射为不可重试的 HTTP 400，并按账号进入 5→10→…→60 分钟本地冷却 |
 | **并发默认** | 每账号默认 2 个并发请求；账号池同时使用几个账号由 `provider at-once` 控制 |
 | **流式** | ✅ SSE 逐 token |
@@ -169,49 +169,44 @@ magpie plugin login marvis
   Docker/WSL）时用这条——授权页在你自己的浏览器里打开，登录完把地址栏那条
   `…marvis_oauth?login_type=…&code=…&state=…` 整条粘贴回 magpie 的输入框即可
 
-## 设备指纹（上游要求每次现签，插件自动完成）
+## 设备指纹（2026-12-23 新规）
 
 请求头 `Ual-Access-MarvisExt` 里要带 **uskey**（设备指纹）和 **qimei36** 两个值。
+上游会校验它们必须按「本次请求」的上下文现算（bus_info：`marvisAgentTag` /
+`marvisConversationID` / `marvisResponseID` / `marvisScene` / `model` / `nonce` /
+`originOpenID`），且 `bus_info.model` 必须与请求体 `model` 一字不差。
 
-**上游从 2026-11-17 16:42 起校验它们必须按「本次请求」的上下文现算**
-（bus_info：`marvisAgentTag` / `marvisConversationID` / `marvisResponseID` /
-`marvisScene` / `model` / `nonce` / `originOpenID`）。随机字节、或与请求对不上的值，
-一律返回 `403 {"code":4100404}`。
+2026-12-23 起上游还要求「qimei 刚申请就要用上」：同一枚自行申请的 `qimei36`
+复用 1~2 次后就会返回 `4100404`。因此当前实现是：
 
-所以插件**自己算**：内建一份纯 JS 实现，`uskey` 和 `qimei36` 都在这台机器上现算，
-不依赖任何外部服务、不需要 Python、不需要 curl、也不需要客户端的 DLL。
+1. **固定设备优先**：如果 `<magpie 配置目录>/marvis-qimei36.json` 配了 qimei36，
+   每个请求都用它，`uskey` 仍按本次 bus_info 现签；
+2. **否则每请求新申请**：随机单播 MAC → QIMEI 接口申请新 `qimei36` → 本地签 504 字符 `uskey`；
+3. 显式配置 `MARVIS_USKEY_URL` 时，才把外部出票桥作为兜底。
 
-```
-第一次请求   向上游申请 qimei36（约 600ms）→ 落盘缓存
-之后每次     本地签 uskey（0.7ms）
-magpie 重启  读回缓存（3ms）
-```
+固定配置示例（`~/.config/magpie/marvis-qimei36.json`，权限 0600）：
 
-设备身份按 `originOpenID` 隔离：每个账号一台独立虚拟设备，MAC 由 openid 的
-sha256 派生（确定性），所以重启、换机、删缓存都不会换设备。
-本机 qimei 缓存键使用加盐 SHA-256 摘要，不保存明文 openid；旧版缓存加载时会自动迁移。
-详见 [docs/PRIVACY.md](./docs/PRIVACY.md)。
-
-**可选的加速层**（只有我们自己服务器上这么跑）：如果本机起了出票桥，
-配 `MARVIS_USKEY_URL` 后插件会优先问它，冷启动更快一点。没有也不影响功能。
-
-```
-POST /uskey   {"bus_info": "…", "guid": "…"}  →  {"uskey": "…", "qimei36": "…"}
+```json
+{
+  "qimei36": "0123456789abcdef0123456789abcdef0123",
+  "byOpenid": {
+    "<账号 openid>": "abcdef0123456789abcdef0123456789abcd"
+  }
+}
 ```
 
-参考实现（Python）在 `examples/uskey-service/`，只是给你对照用的，**不必部署**。
+`byOpenid` 的账号级值优先于全局值；留空或文件不存在 = 每请求新申请。
+旧的 `marvis-qimei-cache.json` 只为迁移与隐私测试保留，**不再参与请求指纹**。
 
-**Windows** 也可以把客户端的 `beacon_napi.node` + `qimei.dll` + `beacon_sdk.dll` +
-`beacon_wrapper.dll` 放进插件目录的 `native/`，插件会优先用它们 —— 同样可选。
-
-`qimei36` 必须与 uskey 同源（同一台设备），否则上游判 403。
-本插件为每个账号生成独立 `qimei36`：不要把一个账号的缓存文件复制到其它账号或其它机器共用。
-见 [docs/uskey-service.md](./docs/uskey-service.md)。
+官方客户端带出的固定 qimei36 通常更稳，但不要在多个账号间快速切换、也不要在多台机器共用；
+一旦触发 `4100404`，先停手冷却，必要时清空固定值走每请求新申请。参考实现和接口见
+[docs/uskey-service.md](./docs/uskey-service.md)。
 
 ## 每次请求现签 uskey
 
-早期社区曾观察到“同一个 uskey 第 3 次请求起 403”的配额现象；当前实现不依赖这个假设：
-**每次请求都重新生成 nonce、bus_info，并用当前账号的 `qimei36` 现场签 uskey**。
+当前实现**每次请求都重新生成 nonce、bus_info，并用当次 qimei36 现场签 504 字符 uskey**；
+如果配置了固定 qimei36，则 qimei 不变、uskey 仍每请求重签。早期“每账号固定一枚缓存
+qimei”的方案已因 2026-12-23 上游新规废止。
 
 ## 4100404 风控保护
 
@@ -258,8 +253,8 @@ magpie accounts                   # ● 在岗  ○ 待命（前面的用完自�
 - **登录态 30 天**：`refresh` 会**成对轮换** token，旧的立刻失效。插件已经串行化了刷新
   （同账号同时只允许一次），但如果你在 Marvis 客户端里也登录同一个号，两边会互相打掉。
 - **跨平台**：出票服务在 Linux 上可用纯 Python 实现（见上节，不需要 qemu）；「从本机 Marvis 导入」这条登录路仅在 Windows 可用。
-- **不要把同一份 `qimei36` 缓存复制到多个账号或多台机器共用**：每个账号应使用自己的缓存；
-  混用可能让上游把多个来源视作同一设备。
+- **固定 `qimei36` 不是永久通行证**：可以配置官方设备值或账号级覆盖，但不要在多个账号间快速
+  切换、也不要跨机器共用；触发 `4100404` 后先冷却，必要时清空固定值改走每请求新申请。
 - **`/v1/chat/completions` 不需要 UAL 签名**：那是 `/v3/*` 业务接口的事。把签名头加到模型
   网关上会从 `403 风控` 变成 `401 登录态过期`。
 - **模型槽位与实际模型不总是一一对应**（实测，2026-12-07 免费号）：
@@ -308,7 +303,7 @@ magpie accounts                   # ● 在岗  ○ 待命（前面的用完自�
 返回体天然就是真实模型名，不再需要改写 `"default"`，也不会再有 swapped 误报。
 老配置里写 `marvis/main-auto` 的会自动归一到新槽位。
 
-## 首行改写（供应商卡片里的两个开关）
+## 首行改写与指纹选项（供应商卡片里的开关）
 
 被上游内容过滤拦下（403 `非法请求`）时，处理的是 system 提示词的**第一行**。
 开关就在 **Marvis 的供应商编辑器**里（和账号、路由、模型同一张卡，标题「插件选项 / Plugin options」）：
@@ -317,6 +312,7 @@ magpie accounts                   # ● 在岗  ○ 待命（前面的用完自�
 | --- | --- | --- |
 | 被上游拒绝时改写首行 / `first_line_fallback` | **开** | 被 403 拦下的请求，把 system 首行换成**你自己写的那句**重试一次；正常请求一个字节都不改 |
 | 每个请求都改写首行 / `first_line_always` | 关 | 每个请求都把首行换成你自己那句（开了会先弹一次确认） |
+| 每请求新 QIMEI36 / `qimei_fresh` | 关 | 忽略 `marvis-qimei36.json` 的固定值，强制每请求现申请新 qimei36；未配置固定值时本来就是默认行为 |
 
 两个都关 = 一个字节都不改，403 原样报错。
 

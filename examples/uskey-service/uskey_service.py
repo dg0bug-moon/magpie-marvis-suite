@@ -291,7 +291,11 @@ class H(BaseHTTPRequestHandler):
             return self._json(400, {"ok": False, "error": "bus_info required"})
 
         openid = openid_from_bus_info(bus_info)
-        qimei, source = qimei_for(openid)
+        if body.get("fresh"):
+            mac = random_mac()
+            qimei, source = synth_qimei(mac), "fresh:" + mac
+        else:
+            qimei, source = qimei_for(openid)
         if not qimei:
             return self._json(503, {"ok": False, "error": "qimei36 unavailable",
                                     "qimei_source": source})

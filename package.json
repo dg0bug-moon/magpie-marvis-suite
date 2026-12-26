@@ -1,7 +1,7 @@
 {
   "name": "magpie-marvis-suite",
-  "version": "0.3.2",
-  "description": "For learning, research, and personal use only. Marvis integration for magpie / OpenCode with per-account fingerprints, 4100404 risk cooldown, diagnostics, and no telemetry.",
+  "version": "0.3.3",
+  "description": "For learning, research, and personal use only. Marvis integration for magpie / OpenCode with fresh/fixed QIMEI fingerprints, 4100404 risk cooldown, diagnostics, and no telemetry.",
   "type": "module",
   "main": "./index.mjs",
   "exports": "./index.mjs",

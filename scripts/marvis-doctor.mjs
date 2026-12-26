@@ -24,6 +24,10 @@ function qimeiCacheFile() {
   return process.env.MARVIS_QIMEI_CACHE_FILE || join(configDir(), "marvis-qimei-cache.json")
 }
 
+function qimeiConfigFile() {
+  return join(configDir(), "marvis-qimei36.json")
+}
+
 function normalizeGateway(value) {
   let text = String(value || "").trim().replace(/\/+$/, "")
   if (!/^https?:\/\//i.test(text)) text = `http://${text}`
@@ -103,6 +107,29 @@ export function summarizeFingerprintCache(file = qimeiCacheFile()) {
       invalid: 0,
       parseError: String(err?.message ?? err),
     }
+  }
+}
+
+export function summarizeQimeiConfig(file = qimeiConfigFile()) {
+  if (!existsSync(file)) {
+    return { exists: false, global: false, accounts: 0, invalid: 0, parseError: "" }
+  }
+  try {
+    const raw = JSON.parse(readFileSync(file, "utf8"))
+    const qimeiOk = (value) => typeof value === "string" && /^[0-9a-f]{36}$/i.test(value)
+    const global = qimeiOk(raw?.qimei36)
+    let accounts = 0
+    let invalid = 0
+    if (raw?.qimei36 !== undefined && raw?.qimei36 !== "" && !global) invalid += 1
+    if (raw?.byOpenid && typeof raw.byOpenid === "object" && !Array.isArray(raw.byOpenid)) {
+      for (const value of Object.values(raw.byOpenid)) {
+        if (qimeiOk(value)) accounts += 1
+        else if (value !== undefined && value !== "") invalid += 1
+      }
+    }
+    return { exists: true, global, accounts, invalid, parseError: "" }
+  } catch (err) {
+    return { exists: true, global: false, accounts: 0, invalid: 0, parseError: String(err?.message ?? err) }
   }
 }
 
@@ -240,6 +267,7 @@ async function main() {
     gateway: args.gateway,
     accounts: [],
     models: [],
+    qimei: summarizeQimeiConfig(),
     fingerprints: summarizeFingerprintCache(),
     risk: {
       dir: riskStateDir(),
@@ -277,11 +305,11 @@ async function main() {
     } else if (!report.models.length) {
       report.error = "Marvis 没有暴露模型，请执行 magpie provider models marvis +deepseek-v4.1-flash-1017 +deepseek-v4.1-flash-1017-antidowngrade"
       exitCode = 1
-    } else if (report.fingerprints.parseError) {
-      report.error = `指纹缓存无法解析：${report.fingerprints.parseError}`
+    } else if (report.qimei.parseError) {
+      report.error = `固定 qimei 配置无法解析：${report.qimei.parseError}`
       exitCode = 1
-    } else if (report.fingerprints.invalid || report.fingerprints.unique !== report.fingerprints.valid) {
-      report.error = "指纹缓存存在非法或重复的 qimei36，请先备份后排查缓存"
+    } else if (report.qimei.invalid) {
+      report.error = "固定 qimei 配置存在非法值，请检查 marvis-qimei36.json"
       exitCode = 1
     }
   }
@@ -299,14 +327,18 @@ async function main() {
     const active = report.accounts.filter((account) => account.on)
     console.log(`${active.length}/${report.accounts.length} 个账号启用${active.length ? `：${active.map((a) => a.label).join("、")}` : ""}`)
     console.log(`模型 ${report.models.length} 个：${report.models.join(", ") || "无"}`)
-    const fp = report.fingerprints
-    if (!fp.exists) {
-      console.log("指纹缓存：尚未生成（每个账号首次请求时懒生成）")
+    const q = report.qimei
+    if (!q.exists || (!q.global && !q.accounts)) {
+      console.log("固定 qimei36：未配置（当前每请求新申请）")
     } else {
       console.log(
-        `指纹缓存：${fp.unique} 个独立 qimei36（合法 ${fp.valid}/${fp.total}，长度 36 位）`
-          + (fp.invalid ? `，非法 ${fp.invalid}` : ""),
+        `固定 qimei36：全局${q.global ? "已配置" : "未配置"}，账号级 ${q.accounts} 个`
+          + (q.invalid ? `，非法 ${q.invalid}` : ""),
       )
+    }
+    const fp = report.fingerprints
+    if (fp.exists) {
+      console.log(`旧 qimei 缓存（仅迁移兼容）：${fp.unique} 个不同值，合法 ${fp.valid}/${fp.total}`)
     }
     console.log(`风控冷却：${report.risk.blocked}/${report.risk.total} 个账号处于冷却${report.risk.blocked ? `，最长剩余约 ${Math.ceil(report.risk.remainingMs / 60000)} 分钟` : ""}`)
     if (report.network) {

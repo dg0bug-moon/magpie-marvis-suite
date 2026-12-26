@@ -21,6 +21,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { existsSync } from "node:fs"
 import { dirname, join } from "node:path"
+import { homedir } from "node:os"
 import { fileURLToPath } from "node:url"
 
 const require = createRequire(import.meta.url)
@@ -136,73 +137,161 @@ export function fingerprintHint() {
 
 
 /**
- * 一次取回「uskey + 同源 qimei36」。
+ * 本地现申请一枚新 qimei36 + 按本次 bus_info 现签 uskey。
  *
- * 优先问出票服务（v4 起会按 bus_info 的 originOpenID 分配设备），
- * 失败时退回到各自独立取，保证行为与旧版一致（不会因为新逻辑挂掉请求）。
+ * 2026-12-23 起上游要求「qimei 刚申请就要用上」：同一枚 qimei 复用 1~2 次后
+ * 会 4100404，所以没有固定设备时必须每次请求现申请一枚新 qimei。
  *
- * @param {string} busInfo 含 originOpenID 的 bus_info
- * @param {string} guid    设备 guid
- * @returns {{ uskey: string, qimei36: string }}
+ * @param {string} busInfo
+ * @returns {Promise<{uskey: string, qimei36: string}>}
  */
-export async function pairOf(busInfo, guid = "") {
-  const openid = openidOfBusInfo(busInfo)
-  const cacheKey = openid ? qimeiCacheKey(openid) : ""
-  // ① 本地签：qimei36 每账号固定，缓存过就直接算，省掉一次 HTTP 往返
-  if (busInfo && openid) {
-    const cached = qimeiCache.get(cacheKey)
-    if (cached) {
+export async function freshDevicePair(busInfo) {
+  if (!busInfo || !localQimeiEnabled()) return { uskey: "", qimei36: "" }
+  const cfg = qimeiConfig()
+  if (!cfg) return { uskey: "", qimei36: "" }
+  try {
+    const { qimei36 } = await generateQimei(randomMac(), cfg)
+    const uskey = mintUskey(qimei36, busInfo)
+    if (uskey) return { uskey, qimei36 }
+  } catch (err) {
+    if (!localQimeiFailLogged) {
+      localQimeiFailLogged = true
       try {
-        const uskey = mintUskey(cached, busInfo)
-        if (uskey) return { uskey, qimei36: cached }
-      } catch {
-        // 签不出来（长度不对等）就作废缓存，落回服务端
-        qimeiCache.delete(cacheKey)
-      }
-    }
-  }
-  // ② 问本机出票桥，顺带把 qimei36 记下来
-  if (busInfo) {
-    const p = await fetchPair(busInfo, guid)
-    if (p.uskey) {
-      if (openid && p.qimei36) {
-        qimeiCache.set(cacheKey, p.qimei36)
-        saveQimeiCache()
-      }
-      return p
-    }
-  }
-
-  // ③ 出票桥不可用（没部署 / 没启动 / 超时）→ 本地向上游申请，完全自包含。
-  //    同一个 openid 派生出固定 MAC，所以设备指纹跨请求稳定。
-  //
-  //    ⚠ 测试环境必须关掉：单元测试会把全局 fetch 换成 mock 来数调用次数，
-  //      这条路径一旦跑起来就会污染那些计数（曾经让 37 个测试失败）。
-  if (busInfo && openid && localQimeiEnabled()) {
-    const cfg = qimeiConfig()
-    if (cfg) {
-      try {
-        const { qimei36 } = await generateQimei(macForOpenid(openid), cfg)
-        const uskey = mintUskey(qimei36, busInfo)
-        if (uskey) {
-          qimeiCache.set(cacheKey, qimei36)
-          saveQimeiCache()
-          return { uskey, qimei36 }
-        }
-      } catch (err) {
-        // 只报一次：静默吞掉会让「算法不可用」这种问题完全看不出来
-        // （bun 不支持 chacha20 时就是这样，表现为请求 30 秒后 503）
-        if (!localQimeiFailLogged) {
-          localQimeiFailLogged = true
-          try {
-            console.error("[qimei] 本地生成失败（后续不再重复）: " +
-              (err && err.message ? err.message : String(err)))
-          } catch { /* 没有 console 就放弃 */ }
-        }
-      }
+        console.error("[qimei] 本地生成失败（后续不再重复）: " +
+          (err && err.message ? err.message : String(err)))
+      } catch { /* 没有 console 就放弃 */ }
     }
   }
   return { uskey: "", qimei36: "" }
+}
+
+/**
+ * 一次取回「uskey + 同源 qimei36」。
+ *
+ * 顺序：固定设备（`marvis-qimei36.json` 的账号级/全局值）→ 每请求现申请一枚新 qimei
+ * → 显式配置了 `MARVIS_USKEY_URL` 的出票桥兜底。
+ * `opts.fresh === true` 强制忽略固定值，走每请求新 qimei。
+ *
+ * @param {string} busInfo 含 originOpenID 的 bus_info
+ * @param {string} guid    设备 guid
+ * @param {{ fresh?: boolean }} [opts]
+ * @returns {Promise<{uskey: string, qimei36: string}>}
+ */
+export async function pairOf(busInfo, guid = "", opts = {}) {
+  if (!busInfo) return { uskey: "", qimei36: "" }
+
+  const fixed = opts.fresh === true ? "" : fixedQimei36(openidOfBusInfo(busInfo))
+  if (fixed) {
+    try {
+      const uskey = mintUskey(fixed, busInfo)
+      if (uskey) return { uskey, qimei36: fixed }
+    } catch { /* 签不出来就退回 fresh */ }
+  }
+
+  const fresh = await freshDevicePair(busInfo)
+  if (fresh.uskey) return fresh
+
+  const p = await fetchPair(busInfo, guid, { fresh: true })
+  if (p.uskey) return p
+  return { uskey: "", qimei36: "" }
+}
+
+const QIMEI_RE = /^[0-9a-f]{36}$/
+const normQ = (value) => {
+  const q = String(value ?? "").trim().toLowerCase()
+  return QIMEI_RE.test(q) ? q : ""
+}
+
+/**
+ * 读 `marvis-qimei36.json`：{ qimei36: 全局默认, byOpenid: { <openid>: <qimei> } }。
+ * 旧文件只有 qimei36 也照读。
+ */
+function readQimeiFile() {
+  try {
+    const data = JSON.parse(readFileSync(qimei36FilePath(), "utf8"))
+    const byOpenid = {}
+    if (data && typeof data.byOpenid === "object" && data.byOpenid) {
+      for (const [key, value] of Object.entries(data.byOpenid)) {
+        const q = normQ(value)
+        if (key && q) byOpenid[String(key).toLowerCase()] = q
+      }
+    }
+    return { qimei36: normQ(data?.qimei36), byOpenid }
+  } catch {
+    return { qimei36: "", byOpenid: {} }
+  }
+}
+
+function writeQimeiFile(data) {
+  const file = qimei36FilePath()
+  mkdirSync(dirname(file), { recursive: true })
+  const tmp = `${file}.tmp`
+  const out = {
+    qimei36: data.qimei36 || "",
+    ...(Object.keys(data.byOpenid || {}).length ? { byOpenid: data.byOpenid } : {}),
+    at: new Date().toISOString(),
+  }
+  writeFileSync(tmp, JSON.stringify(out, null, 2), { mode: 0o600 })
+  renameSync(tmp, file)
+}
+
+/**
+ * 固定设备 qimei36（按账号优先）：byOpenid[openid] > 全局 qimei36 > 空串。
+ * 空串时 `pairOf()` 会走每请求新 qimei。
+ * @param {string} [openid]
+ * @returns {string}
+ */
+export function fixedQimei36(openid = "") {
+  const id = String(openid || "").trim().toLowerCase()
+  const data = readQimeiFile()
+  if (id && data.byOpenid[id]) return data.byOpenid[id]
+  return data.qimei36
+}
+
+/** 固定 qimei36 配置文件：`<magpie 配置目录>/marvis-qimei36.json`。 */
+export function qimei36FilePath() {
+  return join(configDir(), "marvis-qimei36.json")
+}
+
+export function readSavedQimei36() {
+  return readQimeiFile().qimei36
+}
+
+export function readAccountQimei36(openid) {
+  const id = String(openid || "").trim().toLowerCase()
+  return id ? readQimeiFile().byOpenid[id] || "" : ""
+}
+
+export function writeSavedQimei36(value) {
+  const q = normQ(value)
+  if (String(value ?? "").trim() && !q) {
+    throw new Error("QIMEI36 必须是 36 位十六进制（0-9a-f）")
+  }
+  const data = readQimeiFile()
+  data.qimei36 = q
+  writeQimeiFile(data)
+  return q
+}
+
+export function writeAccountQimei36(openid, value) {
+  const id = String(openid || "").trim().toLowerCase()
+  if (!id) throw new Error("缺少 openid")
+  const q = normQ(value)
+  if (String(value ?? "").trim() && !q) {
+    throw new Error("QIMEI36 必须是 36 位十六进制（0-9a-f）")
+  }
+  const data = readQimeiFile()
+  if (q) data.byOpenid[id] = q
+  else delete data.byOpenid[id]
+  writeQimeiFile(data)
+  return q
+}
+
+/** magpie 配置目录（状态文件都放这里） */
+export function configDir() {
+  return process.env.MAGPIE_CONFIG
+    || (process.env.XDG_CONFIG_HOME ? join(process.env.XDG_CONFIG_HOME, "magpie") : "")
+    || join(process.env.HOME || homedir() || "/root", ".config", "magpie")
 }
 
 /** qimei36 按 openid 摘要缓存 —— 同一个账号的设备指纹不会变，磁盘不保存明文 openid */
@@ -213,10 +302,7 @@ const qimeiCache = new Map()
  * 重启后能直接读回来，省掉「第一次请求现申请 qimei36」的 500~700ms。
  */
 function qimeiCacheFile() {
-  const dir = process.env.MAGPIE_CONFIG
-    || (process.env.XDG_CONFIG_HOME ? join(process.env.XDG_CONFIG_HOME, "magpie") : "")
-    || join(process.env.HOME || "/root", ".config", "magpie")
-  return join(dir, "marvis-qimei-cache.json")
+  return join(configDir(), "marvis-qimei-cache.json")
 }
 
 /** node --test 默认不读写真实用户目录；显式 MAGPIE_CONFIG 的隔离测试除外 */
@@ -303,6 +389,14 @@ function macForOpenid(openid) {
   const mac = Buffer.from(digest.subarray(0, 6))
   mac[0] = (mac[0] & 0xfe) | 0x02
   return mac.toString("hex")
+}
+
+/** 生成一个随机单播 MAC（hex，无分隔符）—— 每请求新 qimei 使用。 */
+function randomMac() {
+  const bytes = randomBytes(6)
+  bytes[0] = 0x02 | (bytes[0] & 0xfc)
+  if (!bytes.some((value) => value)) bytes[5] = 1
+  return [...bytes].map((value) => value.toString(16).padStart(2, "0")).join("")
 }
 
 /** 从 bus_info 里取 originOpenID（出票桥也是按这个分配设备的） */

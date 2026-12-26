@@ -138,6 +138,15 @@ function firstLineOption(input, options) {
   return { mode, text }
 }
 
+/** 插件选项 `qimei_fresh`：每个请求强制申请新 qimei36，忽略固定设备。 */
+function qimeiFreshOption(input) {
+  try {
+    return input?.magpie?.option?.(PROVIDER, "qimei_fresh") === true
+  } catch {
+    return false
+  }
+}
+
 /**
  * 把 system 消息的**第一行**整行换掉（第二行起原样）。
  *
@@ -399,7 +408,10 @@ export function loaderHook(input, options = {}, deps = {}) {
             // ⚠ 用**最终要发的 body**（payload）而不是原始 init.body：
             //   重试时 payload 里的 model 才是真正发出去的那个，归一也在这里一次做完。
             const requestMeta = requestIdentity(payload)
-            headers = await llmHeaders(creds, requestMeta)
+            headers = await llmHeaders(creds, {
+              ...requestMeta,
+              qimeiFresh: qimeiFreshOption(input),
+            })
           } catch (err) {
             throw new HeaderUnavailable(err?.message ?? String(err))
           }
@@ -715,11 +727,11 @@ function requestIdentity(bodyText) {
   } catch {
     /* 解析不了就用默认值 */
   }
-  const id = randomUUID()
+  const id = randomUUID().replace(/-/g, "")
   return {
     scene: "agent_chat",
     agentTag: "main",
-    conversationId: id,
+    conversationId: "conv_" + id,
     responseId: "resp_" + id,
     // ⚠ 必须归一：这个值会进 `Ual-Access-MarvisExt` 里的 bus_info，
     //   而上游要求 **bus_info.model 与请求体 model 一字不差**，否则 403 4100404。

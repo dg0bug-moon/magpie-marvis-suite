@@ -5,7 +5,7 @@
     "marvis"
   ],
   "summary": {
-    "en": "For learning, research, and personal use only. Marvis integration for magpie: per-account independent QIMEI/uskey fingerprints, 4100404 risk cooldown, diagnostics, and no telemetry.",
-    "zh": "仅供学习、研究与个人自用。面向 magpie 的 Marvis 完整方案：每账号独立 QIMEI/uskey 指纹、4100404 风控冷却与诊断；无遥测，详见 docs/PRIVACY.md。"
+    "en": "For learning, research, and personal use only. Marvis integration for magpie: fresh or fixed QIMEI/uskey fingerprints, 4100404 risk cooldown, diagnostics, and no telemetry.",
+    "zh": "仅供学习、研究与个人自用。面向 magpie 的 Marvis 完整方案：每请求新 QIMEI 或固定设备指纹、4100404 风控冷却与诊断；无遥测，详见 docs/PRIVACY.md。"
   }
 }

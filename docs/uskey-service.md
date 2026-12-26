@@ -8,8 +8,8 @@
 返回 `{uskey, qimei36}`。它的价值是**跨进程持久化** —— 设备表存在磁盘上，
 多台 magpie 实例读同一份，不会各算各的。
 
-单机部署不需要它。插件自己会派生设备（按 openid 的 sha256，确定性），
-重启、换机都不换设备。
+单机部署不需要它。2026-12-23 起插件默认每个请求现申请新 qimei36（请求体带
+`fresh:true`）；固定设备请使用插件侧的 `marvis-qimei36.json`。
 
 ---
 
@@ -46,7 +46,8 @@ Environment=MARVIS_USKEY_URL=http://127.0.0.1:4617/uskey
 
 ## 三、qimei36 是怎么来的（重点）
 
-首次请求时，服务按 `bus_info` 里的 `originOpenID` 逐个分配设备：
+请求带 `fresh:true` 时，服务直接生成随机单播 MAC → 新 qimei36，不落盘、不复用。
+没有 `fresh` 的旧调用才按 `originOpenID` 使用历史设备表：
 
 ```
 ① 环境变量 MARVIS_QIMEI36          全局强制（运维用，一般不设）
@@ -68,7 +69,7 @@ Environment=MARVIS_USKEY_URL=http://127.0.0.1:4617/uskey
 }
 ```
 
-**每个账号一台独立虚拟设备**，不是所有账号共用一个。生成一次后永久复用。
+旧调用路径会按账号复用历史设备；新插件默认走 `fresh:true`，不再复用。
 
 ### 想固定用某个设备（真机值单绑）
 
