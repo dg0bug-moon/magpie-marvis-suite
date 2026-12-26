@@ -204,13 +204,13 @@ export const PLUGIN_OPTIONS = Object.freeze([
   }),
   Object.freeze({
     key: "qimei_fresh",
-    label: "Use a new QIMEI36 on every request (fallback)",
-    labels: { zh: "每请求新 QIMEI36（备用·不建议开启）" },
+    label: "Use a new QIMEI36 on every request (override fixed device)",
+    labels: { zh: "每请求新 QIMEI36（覆盖固定值）" },
     default: false,
     placement: "top",
-    confirm: "Each request will request a new qimei36 and may trigger upstream risk controls.",
+    confirm: "This ignores the fixed qimei36 in marvis-qimei36.json and requests a new one on every request.",
     confirms: {
-      zh: "每个请求都会申请新的 qimei36，可能触发上游风控。",
+      zh: "开启后会忽略 marvis-qimei36.json 里的固定值，每个请求都现申请新 qimei36；未配置固定值时本来就是每请求新申请。",
     },
   }),
 ])
