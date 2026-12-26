@@ -8,6 +8,7 @@ import {
   extractMarvisAccounts,
   isFakeIp,
   summarizeFingerprintCache,
+  summarizeQimeiConfig,
 } from "../scripts/marvis-doctor.mjs"
 
 test("isFakeIp 识别 Clash/TUN 的 198.18.0.0/15 假地址", () => {
@@ -59,6 +60,29 @@ test("summarizeFingerprintCache 校验 36 位 qimei36 并统计独立数量", ()
     assert.equal(summary.unique, 2)
     assert.equal(summary.invalid, 1)
     assert.equal(summary.parseError, "")
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("summarizeQimeiConfig 只统计固定配置，不输出 qimei 值", () => {
+  const dir = mkdtempSync(join(tmpdir(), "marvis-doctor-qimei-test-"))
+  const file = join(dir, "marvis-qimei36.json")
+  try {
+    writeFileSync(
+      file,
+      JSON.stringify({
+        qimei36: "a".repeat(36),
+        byOpenid: { a: "b".repeat(36), b: "short" },
+      }),
+      "utf8",
+    )
+    const summary = summarizeQimeiConfig(file)
+    assert.equal(summary.exists, true)
+    assert.equal(summary.global, true)
+    assert.equal(summary.accounts, 1)
+    assert.equal(summary.invalid, 1)
+    assert.equal(JSON.stringify(summary).includes("a".repeat(36)), false)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

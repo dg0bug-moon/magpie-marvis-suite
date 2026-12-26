@@ -23,11 +23,11 @@ import { authHooks } from "../src/auth.mjs"
 const OPTION_KEY = /^[a-z0-9_-]{1,40}$/
 const MAX_OPTIONS = 16
 
-test("auth.options 里确实带着这两个开关（卡片上才有一行可点）", () => {
+test("auth.options 里确实带着三个开关（卡片上才有一行可点）", () => {
   const auth = authHooks({}, {})
   assert.ok(Array.isArray(auth.options), "auth.options 必须是数组，否则 magpie 一个开关都不画")
   const keys = auth.options.map((o) => o.key)
-  assert.deepEqual(keys, ["first_line_fallback", "first_line_always"])
+  assert.deepEqual(keys, ["first_line_fallback", "first_line_always", "qimei_fresh"])
   assert.equal(PLUGIN_OPTIONS, auth.options, "同一份声明，别在别处再抄一遍")
 })
 
@@ -86,15 +86,17 @@ test("中文 label 要短到能一行放下（汉字宽度约等于两个英文�
   }
 })
 
-test("两个开关都要置顶（placement: \"top\"）—— 排在路由/模型之后等于找不到", () => {
+test("三个开关都要置顶（placement: \"top\"）—— 排在路由/模型之后等于找不到", () => {
   for (const o of PLUGIN_OPTIONS) {
     assert.equal(o.placement, "top", `${o.key} 缺 placement: "top"，会被画在模型之后`)
   }
 })
 
-test("默认值就是「被拦才兜底」：fallback 开、always 关", () => {
+test("默认值：fallback 开、always 关、qimei_fresh 关", () => {
   const byKey = Object.fromEntries(PLUGIN_OPTIONS.map((o) => [o.key, o]))
   assert.equal(byKey.first_line_fallback.default, true, "默认要能在没配置时救回 403")
   assert.equal(byKey.first_line_always.default, false, "默认不能改写所有请求")
   assert.ok(byKey.first_line_always.confirm, "always 会改掉每个请求，值得一次二次确认")
+  assert.equal(byKey.qimei_fresh.default, false, "默认优先用固定 qimei；没有固定值时才每请求新申请")
+  assert.ok(byKey.qimei_fresh.confirm, "每请求新 qimei 有风控风险，值得一次二次确认")
 })
