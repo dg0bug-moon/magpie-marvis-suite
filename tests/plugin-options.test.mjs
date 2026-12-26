@@ -98,5 +98,5 @@ test("默认值：fallback 开、always 关、qimei_fresh 关", () => {
   assert.equal(byKey.first_line_always.default, false, "默认不能改写所有请求")
   assert.ok(byKey.first_line_always.confirm, "always 会改掉每个请求，值得一次二次确认")
   assert.equal(byKey.qimei_fresh.default, false, "默认优先用固定 qimei；没有固定值时才每请求新申请")
-  assert.ok(byKey.qimei_fresh.confirm, "每请求新 qimei 有风控风险，值得一次二次确认")
+  assert.ok(byKey.qimei_fresh.confirm, "开启会覆盖固定设备，值得一次二次确认")
 })
