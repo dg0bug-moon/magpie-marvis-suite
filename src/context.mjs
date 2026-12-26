@@ -202,6 +202,17 @@ export const PLUGIN_OPTIONS = Object.freeze([
       zh: "之后每个请求的 system 首行都会被换掉，包括本来能正常通过的那些。",
     },
   }),
+  Object.freeze({
+    key: "qimei_fresh",
+    label: "Use a new QIMEI36 on every request (fallback)",
+    labels: { zh: "每请求新 QIMEI36（备用·不建议开启）" },
+    default: false,
+    placement: "top",
+    confirm: "Each request will request a new qimei36 and may trigger upstream risk controls.",
+    confirms: {
+      zh: "每个请求都会申请新的 qimei36，可能触发上游风控。",
+    },
+  }),
 ])
 
 /**
