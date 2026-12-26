@@ -104,7 +104,7 @@ curl -s http://127.0.0.1:3425/v1/chat/completions \
 - 不要设 `MARVIS_USKEY_URL` 环境变量
 - 不要去拷 `qimei.dll` 之类的文件
 
-第一次对话会慢一点（约 600ms，在向上游申请设备指纹），之后就快了。这是正常的，不是卡住。
+默认每个请求会现申请新 qimei36（约 600ms）；配置固定 `marvis-qimei36.json` 后只做本地签名。
 
 ---
 
@@ -142,7 +142,7 @@ journalctl -u magpie -n 50 --no-pager | grep -i "marvis\|qimei"
 
 1. 是否只启用了一套注册 `marvis` provider 的插件（`magpie plugin list`）
 2. 账号池是否允许并发（4 个账号用 `magpie provider at-once marvis 4`，账号更多用 `default`/`off`）
-3. 在仓库目录运行 `node scripts/marvis-doctor.mjs`，查看冷却账号和指纹缓存
+3. 在仓库目录运行 `node scripts/marvis-doctor.mjs`，查看冷却账号和固定 qimei 配置
 4. 插件会按账号写入 5 分钟起步的本地冷却；冷却期内不要继续试
 5. 若多个独立账号同时风控，先停下来检查出口 IP / 代理 / Clash 和上游变化
 

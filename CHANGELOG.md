@@ -1,5 +1,29 @@
 # 更新记录
 
+## 0.3.3 — 2026-12-26
+
+### 修复 4100404：qimei36 轮换与请求协议对齐
+
+- **废止“每账号缓存一枚 qimei36 长期复用”**：2026-12-23 起上游要求 qimei
+  「刚申请就要用上」，同一枚自行申请的 qimei 复用 1~2 次后会返回 4100404。
+- 默认改为**每个请求现申请新 qimei36**：随机单播 MAC → QIMEI → 本地签 504 字符
+  uskey；每次请求仍重新生成 `bus_info` / `nonce`，`bus_info.model` 与请求体保持一致。
+- 新增固定设备配置 `marvis-qimei36.json`：支持全局 `qimei36` 与 `byOpenid` 账号级
+  覆盖；账号级优先，留空或不存在则走每请求新申请。
+- 新增供应商开关 `qimei_fresh`（默认关）：强制忽略固定值，每请求申请新 qimei36。
+- 请求头对齐 2026-12-23 官方 agent_chat 抓包：
+  - `Ual-Access-Login-Type` 聊天请求恒为 `6`；
+  - `reqScene=0`（agent_chat）、`clientVersion=1.60.3800.870`，
+    补 `clientPlatform/clientPlatformVersion`；
+  - 补 `Ual-Access-Requestid`、`X-Stainless-Read-Timeout` / `Retry-Count`、
+    `Accept-Encoding`；
+  - 会话 ID 改为 `conv_<32hex>` / `resp_<32hex>`。
+- 保留本仓库原有的按账号 `risk-guard`（400 不可重试、5→10→…→60 分钟冷却），
+  不改为 429，避免宿主自动换号放大请求。
+- 诊断脚本改为显示固定 qimei 配置；旧 `marvis-qimei-cache.json` 仅保留迁移兼容。
+- 新增协议头、固定/每请求 qimei 与配置诊断回归测试；`node --test` 通过
+  217 项（4 项因未设置真实凭据跳过）。
+
 ## 0.3.2 — 2026-12-17
 
 ### 修复并发回归
